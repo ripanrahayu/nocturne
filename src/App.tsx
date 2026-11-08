@@ -57,6 +57,12 @@ export default function App() {
     applyRemote: store.applyRemote,
   });
 
+  // If a Google sign-in came back with an error, show the account modal so the
+  // message is visible instead of silently dropping the user on the app.
+  useEffect(() => {
+    if (syncApi.error) setAccountOpen(true);
+  }, [syncApi.error]);
+
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedToBottom = useRef(true);

@@ -181,6 +181,52 @@ export function googleUrl(redirectTo: string): string {
   return `${SUPABASE_URL}/auth/v1/authorize?${params.toString()}`;
 }
 
+/**
+ * Reads the session Supabase hands back after an OAuth redirect. The tokens
+ * arrive in the URL fragment (never the query string, so they are not sent to
+ * the server or written to logs): #access_token=...&refresh_token=...
+ *
+ * Returns null when there is nothing to consume. The fragment is erased from
+ * the address bar either way, so a refresh does not replay it.
+ */
+export function consumeOAuthRedirect(): Session | { error: string } | null {
+  if (typeof window === "undefined") return null;
+  const hash = window.location.hash.replace(/^#/, "");
+  if (!hash || !/access_token=|error=/.test(hash)) return null;
+
+  const p = new URLSearchParams(hash);
+  const err = p.get("error_description") || p.get("error");
+  const access = p.get("access_token");
+  const refreshToken = p.get("refresh_token");
+  const expiresIn = Number(p.get("expires_in") ?? 3600);
+
+  window.history.replaceState(null, "", window.location.pathname + window.location.search);
+
+  if (err) return { error: err.replace(/\+/g, " ") };
+  if (!access || !refreshToken) return { error: "Sign-in was cancelled." };
+
+  // The user id lives in the JWT payload; decoding it avoids an extra request.
+  let userId = "";
+  let email: string | null = null;
+  try {
+    const payload = JSON.parse(atob(access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    userId = payload.sub ?? "";
+    email = payload.email ?? null;
+  } catch {
+    return { error: "Could not read the session from the redirect." };
+  }
+  if (!userId) return { error: "Could not read the session from the redirect." };
+
+  const s: Session = {
+    access_token: access,
+    refresh_token: refreshToken,
+    expires_at: Date.now() + expiresIn * 1000,
+    user: { id: userId, email },
+  };
+  saveSession(s);
+  return s;
+}
+
 /* ------------------------------- data -------------------------------- */
 
 export interface RemoteProfile {

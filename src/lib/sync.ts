@@ -17,6 +17,20 @@ export interface Plan {
 export const FREE_LIMIT = 100;
 
 /**
+ * A Google sign-in comes back as a redirect with the tokens in the URL
+ * fragment. It has to be read exactly once, at module load: React StrictMode
+ * runs state initialisers twice, and the second run would find the fragment
+ * already consumed.
+ */
+const OAUTH_RESULT = (() => {
+  if (!sb.isConfigured()) return { ok: false, error: null } as const;
+  const r = sb.consumeOAuthRedirect();
+  if (!r) return { ok: false, error: null } as const;
+  if ("error" in r) return { ok: false, error: r.error } as const;
+  return { ok: true, error: null } as const;
+})();
+
+/**
  * Auth + sync, deliberately layered on top of the local store rather than
  * replacing it. Every function here no-ops when Supabase is unconfigured, so
  * the app is fully usable with an empty config.
@@ -34,7 +48,7 @@ export function useSync({
   );
   const [sync, setSync] = useState<SyncStatus>("idle");
   const [profile, setProfile] = useState<RemoteProfile | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => OAUTH_RESULT.error ?? null);
 
   const storeRef = useRef(store);
   storeRef.current = store;

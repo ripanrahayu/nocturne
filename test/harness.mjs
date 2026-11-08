@@ -1,9 +1,11 @@
 // Shared jsdom harness for the Nocturne UI tests.
 import { JSDOM } from "jsdom";
 
-export async function boot({ respond, storage, route } = {}) {
+let bootCount = 0;
+
+export async function boot({ respond, storage, route, hash } = {}) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
-    url: "http://localhost:5173/",
+    url: "http://localhost:5173/" + (hash ? "#" + hash : ""),
     pretendToBeVisual: true,
   });
 
@@ -69,7 +71,9 @@ export async function boot({ respond, storage, route } = {}) {
   };
   console.warn = () => {};
 
-  await import("../.test-build/main.js");
+  // Cache-bust so a test may boot several times in one process; a plain
+  // import() is cached by Node and would leave the app running only once.
+  await import("../.test-build/main.js?boot=" + ++bootCount);
   await new Promise((r) => setTimeout(r, 400));
 
   const root = document.getElementById("root");
