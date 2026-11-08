@@ -1,6 +1,7 @@
 node_modules
 dist
 .test-build
+*.tsbuildinfo
 .tmp
 *.log
 .DS_Store
