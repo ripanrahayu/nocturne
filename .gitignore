@@ -1,0 +1,11 @@
+node_modules
+dist
+.test-build
+.tmp
+*.log
+.DS_Store
+
+# never commit real keys
+.env
+.env.*
+!.env.example

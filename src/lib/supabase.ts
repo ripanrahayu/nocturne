@@ -1,0 +1,276 @@
+/**
+ * Supabase is optional.
+ *
+ * Nocturne is local-first: with no credentials it runs entirely in the browser
+ * and this module is inert. Fill in the two values below (Supabase dashboard →
+ * Project Settings → API) and sign-in + cross-device sync switch on. Nothing
+ * else in the app needs changing.
+ *
+ * The anon key is designed to be public — it is shipped in every Supabase web
+ * app. What protects the data is row-level security on the tables (see
+ * supabase/schema.sql), not secrecy of this key.
+ */
+
+import { supabaseConfig } from "./env";
+
+export const SUPABASE_URL = supabaseConfig().url;
+export const SUPABASE_ANON_KEY = supabaseConfig().anonKey;
+
+export const isConfigured = (): boolean =>
+  SUPABASE_URL.startsWith("https://") && SUPABASE_ANON_KEY.length > 20;
+
+/** Kept out of the store so a backup never contains it. */
+const SESSION_KEY = "nocturne.session.v1";
+
+export interface Session {
+  access_token: string;
+  refresh_token: string;
+  expires_at: number;
+  user: { id: string; email: string | null };
+}
+
+export function loadSession(): Session | null {
+  try {
+    const raw = window.localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as Session;
+    if (!s.access_token || !s.user?.id) return null;
+    return s;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSession(s: Session | null): void {
+  try {
+    if (!s) window.localStorage.removeItem(SESSION_KEY);
+    else window.localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  } catch {
+    /* storage full — session just won't survive a reload */
+  }
+}
+
+export class SupabaseError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(
+  path: string,
+  init: RequestInit & { token?: string; apikey?: boolean } = {},
+): Promise<T> {
+  if (!isConfigured()) throw new SupabaseError("Supabase is not configured", 0);
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    apikey: SUPABASE_ANON_KEY,
+    ...(init.headers as Record<string, string> | undefined),
+  };
+  if (init.token) headers.Authorization = `Bearer ${init.token}`;
+
+  const res = await fetch(`${SUPABASE_URL}${path}`, { ...init, headers });
+  const text = await res.text();
+  const body = text ? safeJson(text) : null;
+
+  if (!res.ok) {
+    const msg =
+      (body && (body.msg || body.error_description || body.error || body.message)) ||
+      `Request failed (${res.status})`;
+    throw new SupabaseError(String(msg), res.status);
+  }
+  return body as T;
+}
+
+function safeJson(text: string): any {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/* ------------------------------- auth -------------------------------- */
+
+interface TokenResponse {
+  access_token: string;
+  refresh_token: string;
+  expires_in: number;
+  user: { id: string; email: string | null };
+}
+
+function toSession(t: TokenResponse | null | undefined): Session {
+  if (!t || !t.access_token || !t.user || !t.user.id) {
+    throw new SupabaseError(
+      "The auth server returned no session. Sign-up email quota may be exhausted, or email confirmation is still on.",
+      0,
+    );
+  }
+  return {
+    access_token: t.access_token,
+    refresh_token: t.refresh_token,
+    expires_at: Date.now() + (t.expires_in ?? 3600) * 1000,
+    user: { id: t.user.id, email: t.user.email ?? null },
+  };
+}
+
+export async function signUp(email: string, password: string): Promise<Session | null> {
+  const body = (await request<TokenResponse | null>("/auth/v1/signup", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  })) as TokenResponse | null;
+
+  // With "confirm email" on, signup returns a bare user object with no token.
+  // It may also return an empty body, so never assume a shape here.
+  if (!body || typeof body !== "object") {
+    throw new SupabaseError(
+      "Sign-up did not return a session. Check Supabase → Authentication → Providers → Email and confirm email is off.",
+      0,
+    );
+  }
+  if (!("access_token" in body)) return null;
+  const s = toSession(body);
+  saveSession(s);
+  return s;
+}
+
+export async function signIn(email: string, password: string): Promise<Session> {
+  const body = await request<TokenResponse>("/auth/v1/token?grant_type=password", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  const s = toSession(body);
+  saveSession(s);
+  return s;
+}
+
+export async function refresh(session: Session): Promise<Session> {
+  const body = await request<TokenResponse>("/auth/v1/token?grant_type=refresh_token", {
+    method: "POST",
+    body: JSON.stringify({ refresh_token: session.refresh_token }),
+  });
+  const s = toSession(body);
+  saveSession(s);
+  return s;
+}
+
+export async function signOut(session: Session | null): Promise<void> {
+  if (session && isConfigured()) {
+    try {
+      await request("/auth/v1/logout", { method: "POST", token: session.access_token });
+    } catch {
+      /* token may already be dead — clearing locally is enough */
+    }
+  }
+  saveSession(null);
+}
+
+/** Returns a session guaranteed valid for at least another minute. */
+export async function ensureFresh(session: Session): Promise<Session> {
+  if (session.expires_at - Date.now() > 60_000) return session;
+  return refresh(session);
+}
+
+export function googleUrl(redirectTo: string): string {
+  const params = new URLSearchParams({
+    provider: "google",
+    redirect_to: redirectTo,
+    scopes: "email profile",
+  });
+  return `${SUPABASE_URL}/auth/v1/authorize?${params.toString()}`;
+}
+
+/* ------------------------------- data -------------------------------- */
+
+export interface RemoteProfile {
+  id: string;
+  email: string | null;
+  plan: "free" | "pro";
+  /** server clock, so a client can't fake a subscription */
+  plan_until: string | null;
+}
+
+export async function fetchProfile(session: Session): Promise<RemoteProfile | null> {
+  const rows = await request<RemoteProfile[]>(
+    `/rest/v1/profiles?id=eq.${encodeURIComponent(session.user.id)}&select=id,email,plan,plan_until`,
+    { token: session.access_token },
+  );
+  if (Array.isArray(rows) && rows.length) return rows[0];
+  // Trigger-created profiles can lag a moment behind signup.
+  await request("/rest/v1/profiles", {
+    method: "POST",
+    token: session.access_token,
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({ id: session.user.id, email: session.user.email }),
+  }).catch(() => undefined);
+  return null;
+}
+
+export interface RemoteDoc {
+  conversation_id: string;
+  title: string;
+  updated_at: number;
+  payload: unknown;
+}
+
+/**
+ * Pull every conversation for this user. The payload is the same shape the
+ * local store uses, so merging is a straight comparison on updated_at.
+ */
+export async function pullConversations(session: Session): Promise<RemoteDoc[]> {
+  const rows = await request<RemoteDoc[]>(
+    `/rest/v1/conversations?owner=eq.${encodeURIComponent(session.user.id)}` +
+      `&select=conversation_id,title,updated_at,payload&order=updated_at.desc&limit=500`,
+    { token: session.access_token },
+  );
+  return Array.isArray(rows) ? rows : [];
+}
+
+/** Upsert a batch — one request, so a sync is one round trip. */
+export async function pushConversations(
+  session: Session,
+  docs: RemoteDoc[],
+): Promise<void> {
+  if (!docs.length) return;
+  await request("/rest/v1/conversations?on_conflict=owner,conversation_id", {
+    method: "POST",
+    token: session.access_token,
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify(
+      docs.map((d) => ({
+        owner: session.user.id,
+        conversation_id: d.conversation_id,
+        title: d.title,
+        updated_at: d.updated_at,
+        payload: d.payload,
+      })),
+    ),
+  });
+}
+
+export async function deleteRemote(session: Session, conversationId: string): Promise<void> {
+  await request(
+    `/rest/v1/conversations?owner=eq.${encodeURIComponent(session.user.id)}` +
+      `&conversation_id=eq.${encodeURIComponent(conversationId)}`,
+    { method: "DELETE", token: session.access_token },
+  );
+}
+
+/** Presets sync as one document — small, and users edit them rarely. */
+export async function pullPresets(session: Session): Promise<any[] | null> {
+  const rows = await request<{ payload: any[] }[]>(
+    `/rest/v1/presets?owner=eq.${encodeURIComponent(session.user.id)}&select=payload`,
+    { token: session.access_token },
+  );
+  return Array.isArray(rows) && rows.length ? rows[0].payload : null;
+}
+
+export async function pushPresets(session: Session, presets: unknown[]): Promise<void> {
+  await request("/rest/v1/presets?on_conflict=owner", {
+    method: "POST",
+    token: session.access_token,
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({ owner: session.user.id, payload: presets, updated_at: Date.now() }),
+  });
+}

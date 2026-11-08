@@ -1,0 +1,25 @@
+{
+  "name": "nocturne",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "node node_modules/vite/bin/vite.js build --ssr src/main.tsx --outDir .test-build && node test/branch.test.mjs && node test/presets.test.mjs && node test/offline.test.mjs",
+    "test:live": "node node_modules/vite/bin/vite.js build --ssr src/main.tsx --outDir .test-build && node test/live.test.mjs"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "jsdom": "^31.0.0",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11"
+  }
+}

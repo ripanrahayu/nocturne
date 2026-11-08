@@ -1,0 +1,300 @@
+import { useState } from "react";
+import type { ProviderId, Settings } from "../lib/types";
+import { PROVIDERS } from "../lib/providers";
+import { listOllamaModels } from "../lib/api";
+import { IconX } from "./Icons";
+
+interface Props {
+  settings: Settings;
+  onChange: (patch: Partial<Settings>) => void;
+  onClose: () => void;
+  onExport: () => void;
+  onImport: (file: File) => void;
+  onWipe: () => void;
+}
+
+type Tab = "provider" | "generation" | "data";
+
+export function SettingsModal({ settings, onChange, onClose, onExport, onImport, onWipe }: Props) {
+  const [tab, setTab] = useState<Tab>("provider");
+  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+  const [probeMsg, setProbeMsg] = useState<string | null>(null);
+  const provider = PROVIDERS[settings.providerId];
+
+  const probeOllama = async () => {
+    setProbeMsg("Checking…");
+    try {
+      const models = await listOllamaModels(settings.customBaseUrl || PROVIDERS.ollama.baseUrl);
+      setOllamaModels(models);
+      setProbeMsg(models.length ? `Found ${models.length} model(s)` : "No models pulled yet");
+    } catch (err) {
+      setProbeMsg(`Failed: ${(err as Error).message}`);
+    }
+  };
+
+  return (
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-modal="true">
+        <div className="modal-head">
+          <div className="modal-title">Settings</div>
+          <button className="icon-btn" onClick={onClose} aria-label="Close">
+            <IconX size={17} />
+          </button>
+        </div>
+
+        <div style={{ padding: "14px 18px 0" }}>
+          <div className="tabs">
+            <button className={`tab${tab === "provider" ? " active" : ""}`} onClick={() => setTab("provider")}>
+              Provider
+            </button>
+            <button className={`tab${tab === "generation" ? " active" : ""}`} onClick={() => setTab("generation")}>
+              Generation
+            </button>
+            <button className={`tab${tab === "data" ? " active" : ""}`} onClick={() => setTab("data")}>
+              Data
+            </button>
+          </div>
+        </div>
+
+        <div className="modal-body">
+          {tab === "provider" && (
+            <>
+              <div className="field">
+                <label>Provider</label>
+                <select
+                  className="select"
+                  value={settings.providerId}
+                  onChange={(e) => onChange({ providerId: e.target.value as ProviderId })}
+                >
+                  {Object.values(PROVIDERS).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="hint">
+                  Endpoint: <code>{provider.baseUrl || "(set below)"}</code> · protocol{" "}
+                  <code>{provider.protocol}</code>
+                </div>
+              </div>
+
+              {(provider.id === "custom" || provider.id === "ollama") && (
+                <div className="field">
+                  <label>Base URL</label>
+                  <input
+                    className="input mono"
+                    placeholder="http://localhost:11434"
+                    value={
+                      provider.id === "custom"
+                        ? settings.customBaseUrl
+                        : settings.customBaseUrl || PROVIDERS.ollama.baseUrl
+                    }
+                    onChange={(e) => onChange({ customBaseUrl: e.target.value })}
+                  />
+                  <div className="hint">
+                    Must speak the OpenAI <code>/v1/chat/completions</code> shape. For Ollama, start the
+                    server with <code>OLLAMA_ORIGINS=*</code> so the browser can reach it.
+                  </div>
+                  <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <button className="btn ghost" onClick={probeOllama}>
+                      Probe models
+                    </button>
+                    {probeMsg && <span className="hint">{probeMsg}</span>}
+                  </div>
+                  {ollamaModels.length > 0 && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                      {ollamaModels.map((m) => (
+                        <button
+                          key={m}
+                          className="chip"
+                          onClick={() => onChange({ customModel: m })}
+                          title="Use this model"
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {provider.id === "custom" && (
+                <div className="field">
+                  <label>Model ID</label>
+                  <input
+                    className="input mono"
+                    placeholder="my-model"
+                    value={settings.customModel}
+                    onChange={(e) => onChange({ customModel: e.target.value })}
+                  />
+                </div>
+              )}
+
+              {provider.needsKey && (
+                <div className="field">
+                  <label>{PROVIDERS[settings.providerId].label} API key</label>
+                  <input
+                    className="input mono"
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={provider.id === "anthropic" ? "sk-ant-…" : "sk-…"}
+                    value={settings.keys[settings.providerId] ?? ""}
+                    onChange={(e) =>
+                      onChange({
+                        keys: { ...settings.keys, [settings.providerId]: e.target.value },
+                      })
+                    }
+                  />
+                  <div className="hint">
+                    Stored in this browser only (localStorage). Requests go straight from your device to
+                    the provider — there is no middle server.
+                    {provider.id === "anthropic" && (
+                      <>
+                        {" "}
+                        Anthropic requires the <code>anthropic-dangerous-direct-browser-access</code> header,
+                        which this client sends.
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === "generation" && (
+            <>
+              <div className="field">
+                <label>System prompt</label>
+                <textarea
+                  className="textarea"
+                  placeholder="You are a helpful assistant…"
+                  value={settings.systemPrompt}
+                  onChange={(e) => onChange({ systemPrompt: e.target.value })}
+                />
+                <div className="hint">
+                  Applies to new chats. Existing conversations keep the system prompt they were created
+                  with (editable per chat in the top bar).
+                </div>
+              </div>
+
+              <div className="field">
+                <label>Temperature</label>
+                <div className="range-row">
+                  <input
+                    type="range"
+                    min={0}
+                    max={2}
+                    step={0.05}
+                    value={settings.temperature}
+                    onChange={(e) => onChange({ temperature: Number(e.target.value) })}
+                  />
+                  <span className="range-val">{settings.temperature.toFixed(2)}</span>
+                </div>
+              </div>
+
+              <div className="field">
+                <label>Max output tokens</label>
+                <div className="range-row">
+                  <input
+                    type="range"
+                    min={256}
+                    max={32000}
+                    step={256}
+                    value={settings.maxTokens}
+                    onChange={(e) => onChange({ maxTokens: Number(e.target.value) })}
+                  />
+                  <span className="range-val">{settings.maxTokens}</span>
+                </div>
+              </div>
+
+              <div className="field">
+                <label>History window</label>
+                <select
+                  className="select"
+                  value={settings.historyLimit}
+                  onChange={(e) => onChange({ historyLimit: Number(e.target.value) })}
+                >
+                  <option value={4}>Last 4 messages</option>
+                  <option value={10}>Last 10 messages</option>
+                  <option value={20}>Last 20 messages</option>
+                  <option value={50}>Last 50 messages</option>
+                  <option value={0}>Entire conversation</option>
+                </select>
+                <div className="hint">Fewer messages means lower token cost per turn.</div>
+              </div>
+
+              <div className="field">
+                <label>Streaming</label>
+                <select
+                  className="select"
+                  value={settings.streaming ? "on" : "off"}
+                  onChange={(e) => onChange({ streaming: e.target.value === "on" })}
+                >
+                  <option value="on">Enabled (server-sent events)</option>
+                  <option value="off">Disabled (wait for full response)</option>
+                </select>
+              </div>
+            </>
+          )}
+
+          {tab === "data" && (
+            <>
+              <div className="field">
+                <label>Export everything</label>
+                <div className="hint">
+                  Downloads all conversations and settings as a single JSON file. API keys are included —
+                  keep it somewhere private.
+                </div>
+                <div>
+                  <button className="btn ghost" onClick={onExport}>
+                    Export JSON
+                  </button>
+                </div>
+              </div>
+
+              <div className="field">
+                <label>Import</label>
+                <div className="hint">Merge a previously exported file. This replaces current data.</div>
+                <div>
+                  <label className="btn ghost" style={{ display: "inline-block", cursor: "pointer" }}>
+                    Choose file
+                    <input
+                      type="file"
+                      accept="application/json"
+                      hidden
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) onImport(f);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="field">
+                <label>Erase local data</label>
+                <div className="hint">
+                  Deletes every conversation, key and setting from this browser. There is no undo and no
+                  server copy.
+                </div>
+                <div>
+                  <button className="btn danger" onClick={onWipe}>
+                    Erase everything
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="modal-foot">
+          <button className="btn primary" onClick={onClose}>
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

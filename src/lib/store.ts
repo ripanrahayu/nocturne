@@ -1,0 +1,355 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Conversation, Message, PromptPreset, Settings } from "../lib/types";
+import { deepestTail, migrateConversation, pathFromHead, type Store } from "./tree";
+import { newPreset } from "./tree";
+
+const STORE_KEY = "nocturne.store.v1";
+
+export const DEFAULT_SETTINGS: Settings = {
+  providerId: "anthropic",
+  keys: {},
+  customBaseUrl: "http://localhost:11434",
+  customModel: "",
+  systemPrompt: "",
+  temperature: 1,
+  maxTokens: 4096,
+  historyLimit: 20,
+  streaming: true,
+  fontScale: 1,
+};
+
+export function uid(): string {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+}
+
+export function emptyConversation(model: string, systemPrompt = ""): Conversation {
+  const now = Date.now();
+  return {
+    id: uid(),
+    title: "New chat",
+    createdAt: now,
+    updatedAt: now,
+    messages: {},
+    headId: null,
+    model,
+    systemPrompt,
+    usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+  };
+}
+
+function load(): Store {
+  try {
+    const raw = window.localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        conversations: (parsed.conversations ?? []).map(migrateConversation),
+        presets: (parsed.presets ?? []) as PromptPreset[],
+        currentId: parsed.currentId ?? null,
+        settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
+      };
+    }
+  } catch {
+    // corrupted or unreadable — start fresh
+  }
+  return { conversations: [], presets: [], currentId: null, settings: DEFAULT_SETTINGS };
+}
+
+export function useConversations(defaultModel: string) {
+  const [store, setStore] = useState<Store>(() => {
+    const s = load();
+    if (!s.conversations.length) {
+      const c = emptyConversation(defaultModel, s.settings.systemPrompt);
+      return { ...s, conversations: [c], currentId: c.id };
+    }
+    if (!s.currentId || !s.conversations.some((c) => c.id === s.currentId)) {
+      return { ...s, currentId: s.conversations[0].id };
+    }
+    return s;
+  });
+
+  const saveTimer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => {
+      try {
+        window.localStorage.setItem(STORE_KEY, JSON.stringify(store));
+      } catch {
+        try {
+          const trimmed: Store = { ...store, conversations: store.conversations.slice(0, 20) };
+          window.localStorage.setItem(STORE_KEY, JSON.stringify(trimmed));
+        } catch {
+          /* out of quota — nothing sensible left to do */
+        }
+      }
+    }, 250);
+    return () => {
+      if (saveTimer.current) window.clearTimeout(saveTimer.current);
+    };
+  }, [store]);
+
+  const conversation =
+    store.conversations.find((c) => c.id === store.currentId) ?? store.conversations[0];
+
+  /** Visible thread for the current conversation. */
+  const thread = useMemo(() => (conversation ? pathFromHead(conversation) : []), [conversation]);
+
+  const patchConversation = useCallback(
+    (
+      id: string,
+      patch: Partial<Conversation> | ((c: Conversation) => Partial<Conversation>),
+    ) => {
+      setStore((s) => ({
+        ...s,
+        conversations: s.conversations.map((c) =>
+          c.id === id ? { ...c, ...(typeof patch === "function" ? patch(c) : patch) } : c,
+        ),
+      }));
+    },
+    [],
+  );
+
+  /** Add a message as a child of `parentId` and move the head to it. */
+  const addMessage = useCallback(
+    (convId: string, msg: Message, parentId: string | null) => {
+      setStore((s) => ({
+        ...s,
+        conversations: s.conversations.map((c) => {
+          if (c.id !== convId) return c;
+          const withMsg: Conversation = {
+            ...c,
+            messages: { ...c.messages, [msg.id]: { ...msg, parentId } },
+            headId: msg.id,
+            updatedAt: Date.now(),
+          };
+          if (c.title === "New chat" && msg.role === "user") {
+            withMsg.title = msg.content.replace(/\s+/g, " ").trim().slice(0, 60) || "New chat";
+          }
+          return withMsg;
+        }),
+      }));
+    },
+    [],
+  );
+
+  const updateMessage = useCallback((convId: string, msgId: string, patch: Partial<Message>) => {
+    setStore((s) => ({
+      ...s,
+      conversations: s.conversations.map((c) => {
+        if (c.id !== convId || !c.messages[msgId]) return c;
+        return {
+          ...c,
+          updatedAt: Date.now(),
+          messages: { ...c.messages, [msgId]: { ...c.messages[msgId], ...patch } },
+        };
+      }),
+    }));
+  }, []);
+
+  const appendToMessage = useCallback((convId: string, msgId: string, delta: string) => {
+    setStore((s) => ({
+      ...s,
+      conversations: s.conversations.map((c) => {
+        const existing = c.messages[msgId];
+        if (c.id !== convId || !existing) return c;
+        return {
+          ...c,
+          messages: { ...c.messages, [msgId]: { ...existing, content: existing.content + delta } },
+        };
+      }),
+    }));
+  }, []);
+
+  /** Remove a message and everything below it on its own branch only. */
+  const deleteBranch = useCallback((convId: string, msgId: string) => {
+    setStore((s) => ({
+      ...s,
+      conversations: s.conversations.map((c) => {
+        if (c.id !== convId) return c;
+        const doomed = new Set<string>();
+        const stack = [msgId];
+        while (stack.length) {
+          const id = stack.pop()!;
+          if (doomed.has(id)) continue;
+          doomed.add(id);
+          for (const m of Object.values(c.messages)) {
+            if (m.parentId === id) stack.push(m.id);
+          }
+        }
+        const messages: Record<string, Message> = {};
+        for (const [id, m] of Object.entries(c.messages)) {
+          if (!doomed.has(id)) messages[id] = m;
+        }
+        const parent = c.messages[msgId]?.parentId ?? null;
+        const headStillExists = c.headId ? messages[c.headId] : false;
+        return {
+          ...c,
+          messages,
+          updatedAt: Date.now(),
+          headId: headStillExists ? c.headId : parent,
+        };
+      }),
+    }));
+  }, []);
+
+  const setHead = useCallback((convId: string, msgId: string) => {
+    setStore((s) => ({
+      ...s,
+      conversations: s.conversations.map((c) =>
+        c.id === convId ? { ...c, headId: msgId, updatedAt: Date.now() } : c,
+      ),
+    }));
+  }, []);
+
+  /** Jump to the deepest message on a sibling branch. */
+  const switchBranch = useCallback((convId: string, siblingId: string) => {
+    setStore((s) => ({
+      ...s,
+      conversations: s.conversations.map((c) => {
+        if (c.id !== convId || !c.messages[siblingId]) return c;
+        const tail = deepestTail(c, c.messages[siblingId]);
+        return { ...c, headId: tail.id, updatedAt: Date.now() };
+      }),
+    }));
+  }, []);
+
+  const newConversation = useCallback((model: string, systemPrompt: string) => {
+    const c = emptyConversation(model, systemPrompt);
+    setStore((s) => ({ ...s, conversations: [c, ...s.conversations], currentId: c.id }));
+    return c;
+  }, []);
+
+  const deleteConversation = useCallback((id: string, fallbackModel: string) => {
+    setStore((s) => {
+      const remaining = s.conversations.filter((c) => c.id !== id);
+      const list = remaining.length ? remaining : [emptyConversation(fallbackModel)];
+      return {
+        ...s,
+        conversations: list,
+        currentId: s.currentId === id ? list[0].id : s.currentId,
+      };
+    });
+  }, []);
+
+  const selectConversation = useCallback((id: string) => {
+    setStore((s) => ({ ...s, currentId: id }));
+  }, []);
+
+  const renameConversation = useCallback(
+    (id: string, title: string) => patchConversation(id, { title }),
+    [patchConversation],
+  );
+
+  const togglePin = useCallback((id: string) => {
+    setStore((s) => ({
+      ...s,
+      conversations: s.conversations.map((c) =>
+        c.id === id ? { ...c, pinned: !c.pinned } : c,
+      ),
+    }));
+  }, []);
+
+  const setSettings = useCallback((patch: Partial<Settings>) => {
+    setStore((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
+  }, []);
+
+  /* ------------------------------- presets ------------------------------- */
+
+  const addPreset = useCallback((preset: PromptPreset) => {
+    setStore((s) => ({ ...s, presets: [preset, ...s.presets] }));
+  }, []);
+
+  const createPreset = useCallback(
+    (name: string, body: string, description = "") => {
+      const p = newPreset(name, body, description);
+      setStore((s) => ({ ...s, presets: [p, ...s.presets] }));
+      return p;
+    },
+    [],
+  );
+
+  const updatePreset = useCallback((id: string, patch: Partial<PromptPreset>) => {
+    setStore((s) => ({
+      ...s,
+      presets: s.presets.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    }));
+  }, []);
+
+  const deletePreset = useCallback((id: string) => {
+    setStore((s) => ({ ...s, presets: s.presets.filter((p) => p.id !== id) }));
+  }, []);
+
+  const bumpPreset = useCallback((id: string) => {
+    setStore((s) => ({
+      ...s,
+      presets: s.presets.map((p) =>
+        p.id === id ? { ...p, usageCount: p.usageCount + 1 } : p,
+      ),
+    }));
+  }, []);
+
+  const importStore = useCallback((next: { conversations: any[]; settings?: Settings; presets?: any[] }) => {
+    setStore((s) => {
+      const conversations = (next.conversations ?? []).map(migrateConversation);
+      return {
+        conversations: conversations.length ? conversations : [emptyConversation("")],
+        currentId: conversations[0]?.id ?? null,
+        presets: next.presets ?? s.presets,
+        settings: { ...s.settings, ...(next.settings ?? {}) },
+      };
+    });
+  }, []);
+
+  /**
+   * Replace conversations with a merged set coming from the cloud, keeping the
+   * current selection when it survived the merge. Settings and API keys are
+   * never touched here — they stay device-local on purpose.
+   */
+  const applyRemote = useCallback(
+    (conversations: Conversation[], presets: PromptPreset[] | null) => {
+      setStore((s) => {
+        const list = conversations.map(migrateConversation);
+        const keep =
+          s.currentId && list.some((c) => c.id === s.currentId)
+            ? s.currentId
+            : (list[0]?.id ?? null);
+        return {
+          ...s,
+          conversations: list.length ? list : s.conversations,
+          currentId: keep,
+          presets: presets && presets.length ? presets : s.presets,
+        };
+      });
+    },
+    [],
+  );
+
+  return {
+    conversations: store.conversations,
+    presets: store.presets,
+    currentId: store.currentId,
+    conversation,
+    thread,
+    settings: store.settings,
+    setSettings,
+    patchConversation,
+    addMessage,
+    updateMessage,
+    appendToMessage,
+    deleteBranch,
+    setHead,
+    switchBranch,
+    newConversation,
+    deleteConversation,
+    selectConversation,
+    renameConversation,
+    togglePin,
+    createPreset,
+    updatePreset,
+    deletePreset,
+    bumpPreset,
+    importStore,
+    applyRemote,
+    storeRaw: store,
+  };
+}

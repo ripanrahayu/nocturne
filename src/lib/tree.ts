@@ -1,0 +1,161 @@
+import type { Conversation, Message, PromptPreset, Settings } from "./types";
+
+/** Walk from the head back to the root — this is the thread the user sees. */
+export function pathFromHead(conv: Conversation): Message[] {
+  const out: Message[] = [];
+  let id = conv.headId;
+  const seen = new Set<string>();
+  while (id) {
+    const m = conv.messages[id];
+    if (!m || seen.has(m.id)) break;
+    seen.add(m.id);
+    out.push(m);
+    id = m.parentId;
+  }
+  return out.reverse();
+}
+
+export function childrenOf(conv: Conversation, parentId: string | null): Message[] {
+  return Object.values(conv.messages)
+    .filter((m) => m.parentId === parentId)
+    .sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/** All siblings of a message, in creation order (itself included). */
+export function siblingsOf(conv: Conversation, msg: Message): Message[] {
+  return childrenOf(conv, msg.parentId);
+}
+
+export function siblingIndex(conv: Conversation, msg: Message): number {
+  return siblingsOf(conv, msg).findIndex((m) => m.id === msg.id);
+}
+
+/** Depth of a message in the tree (root = 0). */
+export function depthOf(conv: Conversation, msg: Message): number {
+  let d = 0;
+  let cur: Message | undefined = msg;
+  const seen = new Set<string>();
+  while (cur?.parentId) {
+    if (seen.has(cur.id)) break;
+    seen.add(cur.id);
+    cur = conv.messages[cur.parentId];
+    d++;
+  }
+  return d;
+}
+
+/**
+ * Point the conversation at a different message: everything above it stays,
+ * everything below is simply not on the visible path any more (but is kept).
+ */
+export function headAt(conv: Conversation, messageId: string): Conversation {
+  return { ...conv, headId: messageId, updatedAt: Date.now() };
+}
+
+/** Latest descendant on a branch — used when switching siblings. */
+export function deepestTail(conv: Conversation, from: Message): Message {
+  let cur = from;
+  const seen = new Set<string>();
+  for (;;) {
+    if (seen.has(cur.id)) break;
+    seen.add(cur.id);
+    const kids = childrenOf(conv, cur.id);
+    if (!kids.length) break;
+    cur = kids[kids.length - 1];
+  }
+  return cur;
+}
+
+export function countBranches(conv: Conversation): number {
+  const parents = new Set<Message["parentId"]>();
+  let extra = 0;
+  for (const m of Object.values(conv.messages)) {
+    if (parents.has(m.parentId)) extra++;
+    parents.add(m.parentId);
+  }
+  return extra;
+}
+
+export function titleOf(conv: Conversation): string {
+  if (conv.title !== "New chat") return conv.title;
+  const first = pathFromHead(conv).find((m) => m.role === "user");
+  return first?.content.replace(/\s+/g, " ").trim().slice(0, 60) || "New chat";
+}
+
+/* --------------------------- prompt templates --------------------------- */
+
+const VAR_RE = /\{\{\s*([\w.-]+)\s*\}\}/g;
+
+export function extractVariables(body: string): string[] {
+  const found = new Set<string>();
+  let m: RegExpExecArray | null;
+  VAR_RE.lastIndex = 0;
+  while ((m = VAR_RE.exec(body))) found.add(m[1]);
+  return [...found];
+}
+
+export function fillVariables(body: string, values: Record<string, string>): string {
+  return body.replace(VAR_RE, (whole, name: string) => {
+    const v = values[name];
+    return v !== undefined && v !== "" ? v : whole;
+  });
+}
+
+export function newPreset(name: string, body: string, description = ""): PromptPreset {
+  return {
+    id: Math.random().toString(36).slice(2, 10),
+    name,
+    body,
+    description,
+    createdAt: Date.now(),
+    usageCount: 0,
+  };
+}
+
+/* ------------------------------ migration ------------------------------ */
+
+/**
+ * v1 stored `messages` as an array with no parent links. Convert to a tree with
+ * a linear chain so nothing is lost.
+ */
+export function migrateConversation(raw: any): Conversation {
+  if (Array.isArray(raw?.messages)) {
+    const map: Record<string, Message> = {};
+    let prev: string | null = null;
+    for (const m of raw.messages as Message[]) {
+      const msg: Message = { ...m, parentId: prev };
+      map[msg.id] = msg;
+      prev = msg.id;
+    }
+    return {
+      ...raw,
+      messages: map,
+      headId: prev,
+    } as Conversation;
+  }
+  if (raw && typeof raw.messages === "object" && raw.messages !== null) {
+    return {
+      ...raw,
+      messages: raw.messages,
+      headId: raw.headId ?? null,
+    } as Conversation;
+  }
+  return {
+    id: raw?.id ?? Math.random().toString(36).slice(2, 10),
+    title: raw?.title ?? "New chat",
+    createdAt: raw?.createdAt ?? Date.now(),
+    updatedAt: raw?.updatedAt ?? Date.now(),
+    messages: {},
+    headId: null,
+    model: raw?.model ?? "",
+    systemPrompt: raw?.systemPrompt ?? "",
+    usage: raw?.usage ?? { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+  };
+}
+
+export type Store = {
+  conversations: Conversation[];
+  presets: PromptPreset[];
+  currentId: string | null;
+  settings: Settings;
+};

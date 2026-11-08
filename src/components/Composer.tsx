@@ -1,0 +1,199 @@
+import { useEffect, useRef, useState } from "react";
+import type { Attachment } from "../lib/types";
+import { estimateTokens, readFileAsAttachment } from "../lib/utils";
+import { IconPaperclip, IconSend, IconSlash, IconStop, IconX } from "./Icons";
+
+interface Props {
+  onSend: (text: string, attachments: Attachment[]) => void;
+  onStop: () => void;
+  busy: boolean;
+  disabled?: boolean;
+  contextLimit: number;
+  draft: string;
+  setDraft: (v: string) => void;
+  onOpenLibrary: () => void;
+}
+
+export function Composer({
+  onSend,
+  onStop,
+  busy,
+  disabled,
+  contextLimit,
+  draft,
+  setDraft,
+  onOpenLibrary,
+}: Props) {
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachError, setAttachError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(ta.scrollHeight, 260)}px`;
+  }, [draft]);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        taRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
+
+  const submit = () => {
+    const text = draft.trim();
+    if ((!text && attachments.length === 0) || busy || disabled) return;
+    onSend(text, attachments);
+    setDraft("");
+    setAttachments([]);
+    requestAnimationFrame(() => taRef.current?.focus());
+  };
+
+  const addFiles = async (files: FileList | null) => {
+    if (!files) return;
+    setAttachError(null);
+    for (const file of Array.from(files)) {
+      if (file.size > 8 * 1024 * 1024) {
+        setAttachError(`${file.name} is over 8 MB`);
+        continue;
+      }
+      try {
+        const att = await readFileAsAttachment(file);
+        setAttachments((prev) => [...prev, att]);
+      } catch (err) {
+        setAttachError((err as Error).message);
+      }
+    }
+    if (fileRef.current) fileRef.current.value = "";
+  };
+
+  const tokenEst = estimateTokens(draft) +
+    attachments.reduce((n, a) => n + estimateTokens(a.text ?? ""), 0);
+  const nearLimit = contextLimit > 0 && tokenEst > contextLimit;
+
+  return (
+    <div className="composer-wrap">
+      <div className="composer">
+        {attachments.length > 0 && (
+          <div className="attachment-chips" style={{ padding: "0 6px 6px" }}>
+            {attachments.map((a) => (
+              <div className="chip" key={a.id}>
+                {a.data && a.mime.startsWith("image/") ? (
+                  <img src={`data:${a.mime};base64,${a.data}`} alt="" />
+                ) : null}
+                <span>{a.name}</span>
+                <button
+                  className="x"
+                  onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))}
+                  aria-label="Remove attachment"
+                >
+                  <IconX size={12} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {attachError && (
+          <div style={{ fontSize: 12, color: "var(--error)", padding: "0 8px 6px" }}>
+            {attachError}
+          </div>
+        )}
+
+        <textarea
+          ref={taRef}
+          value={draft}
+          placeholder="Ask anything…"
+          rows={1}
+          disabled={disabled}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+          onPaste={(e) => {
+            const items = e.clipboardData?.items;
+            if (!items) return;
+            const files: File[] = [];
+            for (const item of Array.from(items)) {
+              if (item.kind === "file") {
+                const f = item.getAsFile();
+                if (f) files.push(f);
+              }
+            }
+            if (files.length) {
+              const dt = new DataTransfer();
+              files.forEach((f) => dt.items.add(f));
+              addFiles(dt.files);
+            }
+          }}
+        />
+
+        <div className="composer-row">
+          <input
+            ref={fileRef}
+            type="file"
+            multiple
+            hidden
+            accept="image/*,.txt,.md,.json,.js,.jsx,.ts,.tsx,.py,.c,.cpp,.h,.hpp,.cs,.go,.rs,.java,.kt,.rb,.php,.sh,.sql,.yml,.yaml,.toml,.html,.css,.xml,.csv,.log"
+            onChange={(e) => addFiles(e.target.files)}
+          />
+          <button
+            className="icon-btn"
+            title="Attach images or text files"
+            onClick={() => fileRef.current?.click()}
+            disabled={busy}
+          >
+            <IconPaperclip size={16} />
+          </button>
+          <button
+            className="icon-btn"
+            title="Prompt library (⌘/Ctrl+Shift+P)"
+            onClick={onOpenLibrary}
+          >
+            <IconSlash size={16} />
+          </button>
+
+          <span className="composer-hint">
+            {nearLimit ? (
+              <span style={{ color: "var(--ember)" }}>long input</span>
+            ) : (
+              <>
+                ~{tokenEst} tok
+                {tokenEst > 0 && " · "}
+                 Enter to send
+              </>
+            )}
+          </span>
+
+          {busy ? (
+            <button className="send-btn stop" onClick={onStop} title="Stop generating">
+              <IconStop size={15} />
+            </button>
+          ) : (
+            <button
+              className="send-btn"
+              onClick={submit}
+              disabled={disabled || (!draft.trim() && attachments.length === 0)}
+              title="Send"
+            >
+              <IconSend size={16} />
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="disclaimer">
+        Nocturne stores everything locally. Responses come from the provider you configured.
+      </div>
+    </div>
+  );
+}

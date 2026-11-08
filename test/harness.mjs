@@ -1,0 +1,144 @@
+// Shared jsdom harness for the Nocturne UI tests.
+import { JSDOM } from "jsdom";
+
+export async function boot({ respond, storage, route } = {}) {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: "http://localhost:5173/",
+    pretendToBeVisual: true,
+  });
+
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  Object.defineProperty(globalThis, "navigator", { value: dom.window.navigator, configurable: true });
+  globalThis.HTMLElement = dom.window.HTMLElement;
+  globalThis.Element = dom.window.Element;
+  globalThis.Node = dom.window.Node;
+  globalThis.Event = dom.window.Event;
+  globalThis.KeyboardEvent = dom.window.KeyboardEvent;
+  globalThis.MouseEvent = dom.window.MouseEvent;
+  globalThis.getComputedStyle = dom.window.getComputedStyle;
+  globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.FileReader = dom.window.FileReader;
+  globalThis.Blob = dom.window.Blob;
+  globalThis.ReadableStream = globalThis.ReadableStream ?? dom.window.ReadableStream;
+  globalThis.URL.createObjectURL = () => "blob:fake";
+  globalThis.URL.revokeObjectURL = () => {};
+
+  if (storage) dom.window.localStorage.setItem("nocturne.store.v1", JSON.stringify(storage));
+
+  // Use the jsdom realm's Response so .text()/.json() behave inside it.
+  globalThis.Response = dom.window.Response ?? globalThis.Response;
+  globalThis.Headers = dom.window.Headers ?? globalThis.Headers;
+  globalThis.Request = dom.window.Request ?? globalThis.Request;
+
+  const enc = new TextEncoder();
+  const calls = [];
+  // Keep the real fetch: tests that talk to a live server must not be
+  // swallowed by the fake SSE responder.
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const href = String(url);
+    let parsed = null;
+    try {
+      parsed = init?.body ? JSON.parse(init.body) : null;
+    } catch {
+      parsed = null;
+    }
+    calls.push({ url: href, body: parsed, method: init?.method ?? "GET", headers: init?.headers });
+
+    // A test-supplied router wins over everything.
+    if (route) {
+      const handled = await route(href, init, parsed);
+      if (handled) return handled;
+    }
+    // Anything not aimed at the fake model endpoint goes to the real network.
+    if (!href.includes("anthropic.com") && !href.includes("openai.com") && !href.includes("localhost:11434")) {
+      return realFetch(url, init);
+    }
+    return respond(enc, init, calls.length);
+  };
+  dom.window.fetch = globalThis.fetch;
+
+  const errors = [];
+  console.error = (...a) => {
+    const m = a.join(" ");
+    if (m.includes("not wrapped in act") || m.includes("ReactDOMTestUtils")) return;
+    errors.push(m);
+  };
+  console.warn = () => {};
+
+  await import("../.test-build/main.js");
+  await new Promise((r) => setTimeout(r, 400));
+
+  const root = document.getElementById("root");
+  const checks = [];
+  const ok = (name, cond, extra = "") => checks.push({ name, pass: !!cond, extra });
+
+  const api = {
+    dom, root, errors, calls, checks, ok,
+    text: () => root.textContent ?? "",
+    wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+    type(text) {
+      const ta = document.querySelector(".composer textarea");
+      const set = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set;
+      set.call(ta, text);
+      ta.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    },
+    setInput(el, value) {
+      const set = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
+      set.call(el, value);
+      el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    },
+    setArea(el, value) {
+      const set = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set;
+      set.call(el, value);
+      el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    },
+    click(el) {
+      el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    },
+    byText(selector, text) {
+      return Array.from(document.querySelectorAll(selector)).find((e) => e.textContent?.includes(text));
+    },
+    store() {
+      const raw = dom.window.localStorage.getItem("nocturne.store.v1");
+      if (!raw) return null;
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    },
+    report() {
+      let failed = 0;
+      for (const c of checks) {
+        if (!c.pass) failed++;
+        console.log(`${c.pass ? "PASS" : "FAIL"}  ${c.name}${!c.pass && c.extra ? `  (${c.extra})` : ""}`);
+      }
+      console.log(`\n${checks.length - failed}/${checks.length} passed`);
+      return failed;
+    },
+  };
+  return api;
+}
+
+export function streamReply(chunks, inputTokens = 10, outputTokens = 6) {
+  return (enc) => {
+    const lines = [
+      `data: {"type":"message_start","message":{"usage":{"input_tokens":${inputTokens}}}}`,
+      "",
+      ...chunks.flatMap((t) => [
+        `data: ${JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text: t } })}`,
+        "",
+      ]),
+      `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":${outputTokens}}}`,
+      "",
+    ].join("\n");
+    return new Response(
+      new ReadableStream({ start(c) { c.enqueue(enc.encode(lines)); c.close(); } }),
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    );
+  };
+}

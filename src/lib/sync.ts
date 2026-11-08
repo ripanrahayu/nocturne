@@ -1,0 +1,249 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Conversation, PromptPreset } from "./types";
+import type { Store } from "./tree";
+import * as sb from "./supabase";
+import type { RemoteProfile, Session } from "./supabase";
+
+export type AuthStatus = "off" | "signed-out" | "signed-in";
+export type SyncStatus = "idle" | "syncing" | "synced" | "offline" | "error";
+
+export interface Plan {
+  tier: "free" | "pro";
+  until: string | null;
+  /** free tier only — a soft cap so a stray loop can't fill the database */
+  maxConversations: number;
+}
+
+export const FREE_LIMIT = 100;
+
+/**
+ * Auth + sync, deliberately layered on top of the local store rather than
+ * replacing it. Every function here no-ops when Supabase is unconfigured, so
+ * the app is fully usable with an empty config.
+ */
+export function useSync({
+  store,
+  applyRemote,
+}: {
+  store: Store;
+  applyRemote: (merged: Store["conversations"], presets: PromptPreset[] | null) => void;
+}) {
+  const [session, setSession] = useState<Session | null>(() => sb.loadSession());
+  const [status, setStatus] = useState<AuthStatus>(() =>
+    !sb.isConfigured() ? "off" : sb.loadSession() ? "signed-in" : "signed-out",
+  );
+  const [sync, setSync] = useState<SyncStatus>("idle");
+  const [profile, setProfile] = useState<RemoteProfile | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const storeRef = useRef(store);
+  storeRef.current = store;
+  const inFlight = useRef(false);
+  const lastPushed = useRef(new Map<string, number>());
+
+  const plan: Plan = {
+    tier: profile?.plan ?? "free",
+    until: profile?.plan_until ?? null,
+    maxConversations: profile?.plan === "pro" ? Infinity : FREE_LIMIT,
+  };
+
+  /* ---------------------------- session ---------------------------- */
+
+  const withSession = useCallback(async (): Promise<Session | null> => {
+    if (!session) return null;
+    try {
+      const fresh = await sb.ensureFresh(session);
+      if (!fresh || !fresh.access_token) return null;
+      if (fresh.access_token !== session.access_token) setSession(fresh);
+      return fresh;
+    } catch (err) {
+      // refresh token dead — treat as signed out, keep local data untouched
+      if (err instanceof sb.SupabaseError && (err.status === 400 || err.status === 401)) {
+        sb.saveSession(null);
+        setSession(null);
+        setStatus("signed-out");
+      }
+      return null;
+    }
+  }, [session]);
+
+  const signIn = useCallback(async (email: string, password: string) => {
+    setError(null);
+    const s = await sb.signIn(email, password);
+    setSession(s);
+    setStatus("signed-in");
+  }, []);
+
+  const signUp = useCallback(async (email: string, password: string) => {
+    setError(null);
+    const s = await sb.signUp(email, password);
+    if (!s) {
+      setError("Check your email to confirm the account, then sign in.");
+      return false;
+    }
+    setSession(s);
+    setStatus("signed-in");
+    return true;
+  }, []);
+
+  const logout = useCallback(async () => {
+    await sb.signOut(session);
+    setSession(null);
+    setStatus(sb.isConfigured() ? "signed-out" : "off");
+    setProfile(null);
+    setSync("idle");
+    lastPushed.current.clear();
+  }, [session]);
+
+  const signInWithGoogle = useCallback(() => {
+    const url = sb.googleUrl(`${window.location.origin}/`);
+    window.location.href = url;
+  }, []);
+
+  /* -------------------------- google return ------------------------- */
+
+  useEffect(() => {
+    if (!sb.isConfigured()) return;
+    const hash = window.location.hash;
+    if (!hash.includes("access_token")) return;
+    const p = new URLSearchParams(hash.slice(1));
+    const access = p.get("access_token");
+    const refreshTok = p.get("refresh_token");
+    if (!access || !refreshTok) return;
+
+    // The id token carries the user id; decode without verifying locally —
+    // the server already refused it if it were forged.
+    let userId = "";
+    let email: string | null = null;
+    const idToken = p.get("id_token");
+    if (idToken) {
+      try {
+        const claims = JSON.parse(atob(idToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+        userId = claims.sub ?? "";
+        email = claims.email ?? null;
+      } catch {
+        /* fall through to the profile lookup */
+      }
+    }
+    const s: Session = {
+      access_token: access,
+      refresh_token: refreshTok,
+      expires_at: Date.now() + Number(p.get("expires_in") ?? 3600) * 1000,
+      user: { id: userId, email },
+    };
+    sb.saveSession(s);
+    setSession(s);
+    setStatus("signed-in");
+    // Strip the tokens from the URL so a refresh doesn't replay them.
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }, []);
+
+  /* --------------------------- the sync ---------------------------- */
+
+  const runSync = useCallback(
+    async (direction: "both" | "push" = "both") => {
+      if (!session || inFlight.current || !sb.isConfigured()) return;
+      inFlight.current = true;
+      setSync("syncing");
+      setError(null);
+
+      try {
+        const s = await withSession();
+        if (!s) {
+          setSync("offline");
+          return;
+        }
+
+        if (direction === "both") {
+          const [prof, remote, remotePresets] = await Promise.all([
+            sb.fetchProfile(s).catch(() => null),
+            sb.pullConversations(s),
+            sb.pullPresets(s).catch(() => null),
+          ]);
+          if (prof) setProfile(prof);
+
+          // Merge: last write wins per conversation, local wins on a tie
+          // because the local copy is the one the user just touched.
+          const local = storeRef.current.conversations;
+          const byId = new Map(local.map((c) => [c.id, c]));
+          for (const doc of remote) {
+            const existing = byId.get(doc.conversation_id);
+            if (!existing || (doc.updated_at ?? 0) > existing.updatedAt) {
+              const restored = doc.payload as Conversation;
+              if (restored && restored.id && restored.messages) byId.set(doc.conversation_id, restored);
+            }
+          }
+          applyRemote([...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt), remotePresets);
+        }
+
+        // Free tier caps how many chats live in the cloud. Nothing is deleted
+        // locally — older chats simply stay on the device they were written on.
+        const cap = plan.tier === "pro" ? Infinity : FREE_LIMIT;
+        const eligible = storeRef.current.conversations.slice(0, cap === Infinity ? undefined : cap);
+        // Push everything the server hasn't seen at this version.
+        const docs = eligible
+          .filter((c) => lastPushed.current.get(c.id) !== c.updatedAt)
+          .slice(0, 40)
+          .map((c) => ({
+            conversation_id: c.id,
+            title: c.title,
+            updated_at: c.updatedAt,
+            payload: c,
+          }));
+        await sb.pushConversations(s, docs);
+        for (const d of docs) lastPushed.current.set(d.conversation_id, d.updated_at);
+        await sb.pushPresets(s, storeRef.current.presets).catch(() => undefined);
+
+        setSync("synced");
+      } catch (err) {
+        setSync("offline");
+        setError(err instanceof Error ? err.message : "Sync failed");
+      } finally {
+        inFlight.current = false;
+      }
+    },
+    [applyRemote, session, withSession, plan.tier],
+  );
+
+  // Debounced push whenever the local store changes.
+  const pushTimer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!session) return;
+    if (pushTimer.current) window.clearTimeout(pushTimer.current);
+    pushTimer.current = window.setTimeout(() => void runSync("push"), 2500);
+    return () => {
+      if (pushTimer.current) window.clearTimeout(pushTimer.current);
+    };
+  }, [store.conversations, session, runSync]);
+
+  // Pull on sign-in, on tab focus, and when the network comes back.
+  useEffect(() => {
+    if (!session) return;
+    void runSync("both");
+    const onFocus = () => void runSync("both");
+    const onOnline = () => void runSync("both");
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onOnline);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session]);
+
+  return {
+    configured: sb.isConfigured(),
+    status,
+    session,
+    sync,
+    plan,
+    profile,
+    error,
+    signIn,
+    signUp,
+    signInWithGoogle,
+    logout,
+    runSync,
+    clearError: () => setError(null),
+  };
+}

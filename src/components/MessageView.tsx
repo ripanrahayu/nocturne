@@ -1,0 +1,240 @@
+import { useEffect, useRef, useState } from "react";
+import type { Message, Usage } from "../lib/types";
+import { Markdown } from "../lib/markdown";
+import { copyText, downloadFile, formatCost, formatTokens } from "../lib/utils";
+import { modelInfo } from "../lib/providers";
+import type { Conversation } from "../lib/types";
+import { siblingIndex, siblingsOf } from "../lib/tree";
+import { IconCheck, IconCopy, IconDownload } from "./Icons";
+
+function UsageBadge({ usage, model }: { usage: Usage; model?: string }) {
+  if (!usage.inputTokens && !usage.outputTokens) return null;
+  return (
+    <span
+      title={`${model ?? ""}\ninput ${usage.inputTokens} tokens · output ${usage.outputTokens} tokens`}
+      style={{ fontVariantNumeric: "tabular-nums" }}
+    >
+      {formatTokens(usage.inputTokens)}↑ {formatTokens(usage.outputTokens)}↓
+      {usage.costUsd > 0 ? ` · ${formatCost(usage.costUsd)}` : ""}
+    </span>
+  );
+}
+
+interface Props {
+  conversation: Conversation;
+  message: Message;
+  isStreaming: boolean;
+  isLast: boolean;
+  busy: boolean;
+  onRegenerate: (msg: Message) => void;
+  onEdit: (msg: Message, newText: string) => void;
+  onSwitchBranch: (siblingId: string) => void;
+  onDeleteBranch: (msgId: string) => void;
+  onSavePreset: (text: string) => void;
+}
+
+export function MessageView({
+  conversation,
+  message,
+  isStreaming,
+  isLast,
+  busy,
+  onRegenerate,
+  onEdit,
+  onSwitchBranch,
+  onDeleteBranch,
+  onSavePreset,
+}: Props) {
+  const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(message.content);
+  const taRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (!editing) setDraft(message.content);
+  }, [message.content, editing]);
+
+  useEffect(() => {
+    if (editing && taRef.current) {
+      taRef.current.focus();
+      taRef.current.style.height = "auto";
+      taRef.current.style.height = `${taRef.current.scrollHeight}px`;
+    }
+  }, [editing]);
+
+  const copy = async () => {
+    if (await copyText(message.content)) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    }
+  };
+
+  const meta = message.model ? modelInfo(message.model) : null;
+  const siblings = siblingsOf(conversation, message);
+  const idx = siblingIndex(conversation, message);
+  const hasSiblings = siblings.length > 1;
+
+  const step = (delta: number) => {
+    const next = siblings[idx + delta];
+    if (next) onSwitchBranch(next.id);
+  };
+
+  return (
+    <div className={`msg ${message.role}`} data-msg-id={message.id}>
+      <div className="msg-meta">
+        <span className="who">{message.role === "user" ? "You" : meta?.label ?? "Assistant"}</span>
+        {message.usage && <UsageBadge usage={message.usage} model={message.model} />}
+        {message.stopReason === "max_tokens" && (
+          <span style={{ color: "var(--ember)" }}>· truncated</span>
+        )}
+        {message.stopReason === "aborted" && <span>· stopped</span>}
+
+        {hasSiblings && (
+          <div className="branch-nav" title="Switch between versions">
+            <button
+              className="branch-arrow"
+              onClick={() => step(-1)}
+              disabled={idx <= 0}
+              aria-label="Previous version"
+            >
+              ‹
+            </button>
+            <span className="branch-count">
+              {idx + 1}/{siblings.length}
+            </span>
+            <button
+              className="branch-arrow"
+              onClick={() => step(1)}
+              disabled={idx >= siblings.length - 1}
+              aria-label="Next version"
+            >
+              ›
+            </button>
+          </div>
+        )}
+      </div>
+
+      {message.attachments && message.attachments.length > 0 && (
+        <div className="attachment-chips">
+          {message.attachments.map((a) => (
+            <div className="chip" key={a.id}>
+              {a.data && a.mime.startsWith("image/") ? (
+                <img src={`data:${a.mime};base64,${a.data}`} alt={a.name} />
+              ) : null}
+              <span>{a.name}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="msg-body">
+        {message.error ? (
+          <div className="error-box">{message.error}</div>
+        ) : message.role === "user" ? (
+          editing ? (
+            <div>
+              <textarea
+                ref={taRef}
+                className="textarea"
+                value={draft}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  e.target.style.height = "auto";
+                  e.target.style.height = `${e.target.scrollHeight}px`;
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                    onEdit(message, draft);
+                    setEditing(false);
+                  }
+                  if (e.key === "Escape") {
+                    setDraft(message.content);
+                    setEditing(false);
+                  }
+                }}
+              />
+              <div style={{ display: "flex", gap: 8, marginTop: 8, justifyContent: "flex-end" }}>
+                <button
+                  className="btn ghost"
+                  onClick={() => {
+                    setDraft(message.content);
+                    setEditing(false);
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="btn primary"
+                  onClick={() => {
+                    onEdit(message, draft);
+                    setEditing(false);
+                  }}
+                >
+                  Send
+                </button>
+              </div>
+              <div className="hint" style={{ marginTop: 6, textAlign: "right" }}>
+                Sends as a new branch — nothing below it is lost.
+              </div>
+            </div>
+          ) : (
+            <div className="user-bubble">{message.content}</div>
+          )
+        ) : (
+          <div className="assistant-body">
+            <Markdown source={message.content} />
+            {isStreaming && <span className="caret" />}
+          </div>
+        )}
+      </div>
+
+      {!message.error && !editing && !isStreaming && (
+        <div className="msg-actions">
+          <button className="act" onClick={copy}>
+            {copied ? <IconCheck size={13} /> : <IconCopy size={13} />}
+            {copied ? "Copied" : "Copy"}
+          </button>
+          {message.role === "user" && (
+            <>
+              <button
+                className="act"
+                onClick={() => {
+                  setDraft(message.content);
+                  setEditing(true);
+                }}
+              >
+                Edit
+              </button>
+              <button className="act" onClick={() => onSavePreset(message.content)}>
+                Save as preset
+              </button>
+            </>
+          )}
+          {message.role === "assistant" && isLast && (
+            <button className="act" onClick={() => onRegenerate(message)} disabled={busy}>
+              Regenerate
+            </button>
+          )}
+          {message.role === "assistant" && (
+            <button
+              className="act"
+              onClick={() => downloadFile(`response-${message.id}.md`, message.content)}
+            >
+              <IconDownload size={13} />
+              Export
+            </button>
+          )}
+          {hasSiblings && (
+            <button
+              className="act"
+              onClick={() => onDeleteBranch(message.id)}
+              title="Remove this version and everything under it"
+            >
+              Delete version
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
