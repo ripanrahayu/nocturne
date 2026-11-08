@@ -43,7 +43,10 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     label: "Custom endpoint",
     baseUrl: "",
     protocol: "openai",
-    needsKey: false,
+    // Most third-party gateways (OpenRouter, LiteLLM, vLLM, a company proxy)
+    // need a bearer token, so ask for one. Leaving it blank still works for
+    // self-hosted servers that do not authenticate.
+    needsKey: true,
     models: [],
   },
 };

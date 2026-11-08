@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ProviderId, Settings } from "../lib/types";
 import { PROVIDERS } from "../lib/providers";
-import { listOllamaModels } from "../lib/api";
+import { listOllamaModels, listOpenAiModels } from "../lib/api";
 import { IconX } from "./Icons";
 
 interface Props {
@@ -21,12 +21,18 @@ export function SettingsModal({ settings, onChange, onClose, onExport, onImport,
   const [probeMsg, setProbeMsg] = useState<string | null>(null);
   const provider = PROVIDERS[settings.providerId];
 
-  const probeOllama = async () => {
+  const probeModels = async () => {
     setProbeMsg("Checking…");
+    setOllamaModels([]);
     try {
-      const models = await listOllamaModels(settings.customBaseUrl || PROVIDERS.ollama.baseUrl);
+      const models =
+        provider.id === "custom"
+          ? await listOpenAiModels(settings.customBaseUrl, settings.keys.custom ?? "")
+          : await listOllamaModels(settings.customBaseUrl || PROVIDERS.ollama.baseUrl);
       setOllamaModels(models);
-      setProbeMsg(models.length ? `Found ${models.length} model(s)` : "No models pulled yet");
+      setProbeMsg(
+        models.length ? `Found ${models.length} model(s)` : "Connected, but the endpoint listed no models",
+      );
     } catch (err) {
       setProbeMsg(`Failed: ${(err as Error).message}`);
     }
@@ -83,7 +89,11 @@ export function SettingsModal({ settings, onChange, onClose, onExport, onImport,
                   <label>Base URL</label>
                   <input
                     className="input mono"
-                    placeholder="http://localhost:11434"
+                    placeholder={
+                      provider.id === "custom"
+                        ? "https://openrouter.ai/api"
+                        : "http://localhost:11434"
+                    }
                     value={
                       provider.id === "custom"
                         ? settings.customBaseUrl
@@ -92,12 +102,26 @@ export function SettingsModal({ settings, onChange, onClose, onExport, onImport,
                     onChange={(e) => onChange({ customBaseUrl: e.target.value })}
                   />
                   <div className="hint">
-                    Must speak the OpenAI <code>/v1/chat/completions</code> shape. For Ollama, start the
-                    server with <code>OLLAMA_ORIGINS=*</code> so the browser can reach it.
+                    {provider.id === "custom" ? (
+                      <>
+                        Any OpenAI-compatible server: OpenRouter, LiteLLM, vLLM, LM Studio or your own
+                        gateway. Paste the base URL only; the app appends{" "}
+                        <code>/v1/chat/completions</code>.
+                        <br />
+                        The browser calls this endpoint directly, so it must return{" "}
+                        <code>access-control-allow-origin</code>. If it does not, you need a small
+                        server-side proxy in front of it.
+                      </>
+                    ) : (
+                      <>
+                        Must speak the OpenAI <code>/v1/chat/completions</code> shape. Start Ollama with{" "}
+                        <code>OLLAMA_ORIGINS=*</code> so the browser can reach it.
+                      </>
+                    )}
                   </div>
                   <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <button className="btn ghost" onClick={probeOllama}>
-                      Probe models
+                    <button className="btn ghost" onClick={probeModels}>
+                      {provider.id === "custom" ? "Test connection" : "Probe models"}
                     </button>
                     {probeMsg && <span className="hint">{probeMsg}</span>}
                   </div>
@@ -123,10 +147,14 @@ export function SettingsModal({ settings, onChange, onClose, onExport, onImport,
                   <label>Model ID</label>
                   <input
                     className="input mono"
-                    placeholder="my-model"
+                    placeholder="e.g. deepseek-ai/DeepSeek-V3 or gpt-4o-mini"
                     value={settings.customModel}
                     onChange={(e) => onChange({ customModel: e.target.value })}
                   />
+                  <div className="hint">
+                    Exactly as the endpoint spells it. Use <b>Test connection</b> above to list what it
+                    offers.
+                  </div>
                 </div>
               )}
 

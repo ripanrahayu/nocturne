@@ -75,6 +75,19 @@ export default function App() {
 
   const model = conversation?.model ?? defaultModel;
   const provider = PROVIDERS[settings.providerId];
+
+  useEffect(() => {
+    // A custom endpoint gets its model id from a free-text field, so keep the
+    // conversation pointing at it. Otherwise the topbar (and every saved
+    // transcript) still claims to be on the previous provider's model.
+    if (settings.providerId !== "custom" || !settings.customModel) return;
+    const id = store.currentId;
+    if (!id) return;
+    const c = store.conversations.find((x) => x.id === id);
+    if (c && c.model !== settings.customModel) {
+      store.patchConversation(id, { model: settings.customModel });
+    }
+  }, [settings.providerId, settings.customModel, store.currentId, store.conversations]);
   const modelOptions = useMemo(() => {
     const base = provider.models.length ? provider.models : [model];
     return base.includes(model) ? base : [model, ...base];
@@ -645,7 +658,13 @@ export default function App() {
             // provider actually serves, otherwise the picker keeps showing a
             // Claude model while DeepSeek is selected.
             if (patch.providerId && patch.providerId !== settings.providerId) {
-              const next = PROVIDERS[patch.providerId].models[0];
+              // A custom endpoint has no fixed model list, so take whatever the
+              // user typed there rather than the previous provider's model,
+              // which the new server would reject.
+              const next =
+                patch.providerId === "custom"
+                  ? settings.customModel
+                  : PROVIDERS[patch.providerId].models[0];
               if (next && conversation) store.patchConversation(conversation.id, { model: next });
             }
             store.setSettings(patch);

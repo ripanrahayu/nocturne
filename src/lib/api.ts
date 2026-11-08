@@ -283,3 +283,30 @@ export async function listOllamaModels(baseUrl: string): Promise<string[]> {
   const json = await res.json();
   return (json.models ?? []).map((m: { name: string }) => m.name);
 }
+
+/**
+ * Ask an OpenAI-compatible endpoint for its model ids. Works for vLLM, LiteLLM,
+ * OpenRouter and most gateways. A custom endpoint that does not expose
+ * /v1/models is not an error worth blocking on, so callers treat a throw as
+ * "list them by hand".
+ */
+export async function listOpenAiModels(baseUrl: string, key: string): Promise<string[]> {
+  const url = `${baseUrl.replace(/\/$/, "")}/v1/models`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: key ? { authorization: `Bearer ${key}` } : undefined,
+    });
+  } catch {
+    // Almost always CORS: the endpoint answered, the browser refused to hand
+    // us the body. Say so, because "failed to fetch" sends people hunting for
+    // a bug in their URL.
+    throw new Error(
+      "Could not reach this endpoint from the browser. It may not allow cross-origin (CORS) requests. Use a gateway that sends access-control-allow-origin, or a server you control.",
+    );
+  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  const ids = (json.data ?? json.models ?? []) as { id?: string; name?: string }[];
+  return ids.map((m) => m.id ?? m.name ?? "").filter(Boolean);
+}
