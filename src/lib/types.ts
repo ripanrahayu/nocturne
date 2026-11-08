@@ -64,7 +64,7 @@ export interface PromptPreset {
   usageCount: number;
 }
 
-export type ProviderId = "anthropic" | "openai" | "ollama" | "custom";
+export type ProviderId = "anthropic" | "openai" | "deepseek" | "ollama" | "custom";
 
 export interface ProviderConfig {
   id: ProviderId;

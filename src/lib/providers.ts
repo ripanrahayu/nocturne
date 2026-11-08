@@ -22,6 +22,14 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     needsKey: true,
     models: ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "o3-mini"],
   },
+  deepseek: {
+    id: "deepseek",
+    label: "DeepSeek",
+    baseUrl: "https://api.deepseek.com",
+    protocol: "openai", // DeepSeek speaks the OpenAI chat-completions dialect
+    needsKey: true,
+    models: ["deepseek-chat", "deepseek-reasoner"],
+  },
   ollama: {
     id: "ollama",
     label: "Ollama (local)",
@@ -68,6 +76,20 @@ export const MODEL_META: Record<string, ModelInfo> = {
     inputPrice: 0.8,
     outputPrice: 4,
     contextWindow: 200_000,
+  },
+  "deepseek-chat": {
+    id: "deepseek-chat",
+    label: "DeepSeek V3",
+    inputPrice: 0.27,
+    outputPrice: 1.1,
+    contextWindow: 64_000,
+  },
+  "deepseek-reasoner": {
+    id: "deepseek-reasoner",
+    label: "DeepSeek R1 (reasoning)",
+    inputPrice: 0.55,
+    outputPrice: 2.19,
+    contextWindow: 64_000,
   },
   "gpt-4o": { id: "gpt-4o", label: "GPT-4o", inputPrice: 2.5, outputPrice: 10, contextWindow: 128_000 },
   "gpt-4o-mini": { id: "gpt-4o-mini", label: "GPT-4o mini", inputPrice: 0.15, outputPrice: 0.6, contextWindow: 128_000 },

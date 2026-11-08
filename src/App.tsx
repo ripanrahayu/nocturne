@@ -640,7 +640,16 @@ export default function App() {
       {settingsOpen && (
         <SettingsModal
           settings={settings}
-          onChange={store.setSettings}
+          onChange={(patch) => {
+            // Switching provider must move the conversation onto a model that
+            // provider actually serves, otherwise the picker keeps showing a
+            // Claude model while DeepSeek is selected.
+            if (patch.providerId && patch.providerId !== settings.providerId) {
+              const next = PROVIDERS[patch.providerId].models[0];
+              if (next && conversation) store.patchConversation(conversation.id, { model: next });
+            }
+            store.setSettings(patch);
+          }}
           onClose={() => setSettingsOpen(false)}
           onExport={exportAll}
           onImport={importAll}
