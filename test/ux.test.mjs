@@ -94,8 +94,13 @@ const aboutText = about?.textContent ?? "";
 // The alert() text claimed there were no servers or accounts. That stopped
 // being true when sync shipped, so the dialog must not repeat it.
 ok("it no longer claims there are no accounts", !/No servers, no accounts/i.test(aboutText));
-ok("it explains what stays local", /Stays on this device/i.test(aboutText));
-ok("it explains what is synced", /Synced, if signed in/i.test(aboutText));
+/*
+ * The wording changed in v21: the dialog explains itself in the words a person
+ * uses rather than in browser jargon ("localStorage", "row level security"),
+ * and the sync line is built from whichever of three states applies.
+ */
+ok("it explains what stays local", /saved in your phone|tersimpan di browser/i.test(aboutText), aboutText.slice(0,120));
+ok("it explains what is synced", /dicadangkan|cadangan|backed up|synced/i.test(aboutText));
 ok("it states the current provider", /Provider/.test(aboutText));
 
 t.click(doc.querySelector('.about [aria-label="Close"]'));
@@ -119,7 +124,7 @@ ok("Regenerate is offered on the reply", acts.includes("Regenerate"), acts.join(
 
 /* ----------------------- 3. Timing on the last turn -------------------- */
 
-const when = doc.querySelector(".msg-when");
+const when = doc.querySelector(".msg-clock");
 ok("the last message carries a timestamp", !!when, when?.textContent);
 ok("the timestamp has an absolute title for hover", !!when?.getAttribute("title"));
 

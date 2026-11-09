@@ -28,6 +28,7 @@ import { SavedModal } from "./components/SavedModal";
 import { markdownFilename, toMarkdown } from "./lib/exportmd";
 import { useConversations, uid } from "./lib/store";
 import { PROVIDERS, modelInfo, effortOptions, type EffortLevel } from "./lib/providers";
+import { fetchModels } from "./lib/models";
 import type { Attachment, Message, Settings } from "./lib/types";
 import { copyText, downloadFile } from "./lib/utils";
 import { streamChat } from "./lib/api";
@@ -144,6 +145,17 @@ export default function App() {
   const [draft, setDraft] = useState("");
   // Bumped whenever an outside source fills the composer, so it can take focus.
   const [fillTick, setFillTick] = useState(0);
+  /*
+   * The composer owns its text, so App cannot read it to append. A counter is
+   * enough: App says "append this", the composer does the appending against
+   * whatever the user has typed since.
+   */
+  const [appendTick, setAppendTick] = useState(0);
+  const setDraftAppend = (text: string) => {
+    setDraft(text);
+    setAppendTick((n) => n + 1);
+    setFillTick((n) => n + 1);
+  };
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [sysOpen, setSysOpen] = useState(false);
@@ -220,6 +232,49 @@ export default function App() {
       store.patchConversation(id, { model: settings.customModel });
     }
   }, [settings.providerId, settings.customModel, store.currentId, store.conversations]);
+  /*
+   * Models the provider says it has, read with the user's own key. Best effort:
+   * an unreachable endpoint or a key without the scope leaves the built-in list
+   * untouched, which is exactly what happened before this existed.
+   */
+  const [discovered, setDiscovered] = useState<string[]>([]);
+  const [refreshModels, setRefreshModels] = useState(false);
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
+
+  const loadModels = useCallback(
+    (signal?: AbortSignal) => {
+      setRefreshModels(true);
+      setDiscoverError(null);
+      fetchModels(
+        {
+          provider,
+          apiKey: settings.keys[settings.providerId],
+          baseUrl: settings.providerId === "custom" ? settings.customBaseUrl : provider.baseUrl,
+        },
+        signal,
+      )
+        .then((result) => {
+          if (signal?.aborted) return;
+          setDiscovered(result.ids);
+          if (result.error === "unauthorized") setDiscoverError(t("model.errAuth"));
+          else if (result.error === "network") setDiscoverError(t("model.errNetwork"));
+          else if (result.error) setDiscoverError(t("model.errOther"));
+          else setDiscoverError(null);
+        })
+        .catch(() => setDiscoverError(t("model.errOther")))
+        .finally(() => setRefreshModels(false));
+    },
+    [provider, settings.keys, settings.providerId, settings.customBaseUrl],
+  );
+
+  /* Ask once when the sheet opens, not on every render of it. */
+  useEffect(() => {
+    if (!modelSheetOpen) return;
+    const controller = new AbortController();
+    loadModels(controller.signal);
+    return () => controller.abort();
+  }, [modelSheetOpen, loadModels]);
+
   const modelOptions = useMemo(() => {
     const base = provider.models.length ? provider.models : [model];
     return base.includes(model) ? base : [model, ...base];
@@ -259,18 +314,45 @@ export default function App() {
       const ownPrompt =
         store.conversations.find((c) => c.id === convId)?.systemPrompt || settings.systemPrompt;
       /*
-       * The interface language is also the language to answer in. Without this,
-       * picking Indonesian only translated the buttons while every reply stayed
-       * in English, which is not what the setting means. An explicit system
-       * prompt wins, since someone who wrote instructions has already said what
-       * they want.
+       * The interface language is the language to answer in, and this is not
+       * negotiable with the custom prompt.
+       *
+       * The previous version replaced the language rule with the user's own
+       * system prompt entirely. So the moment someone wrote any instruction of
+       * their own, the answer language became whatever the model felt like —
+       * the same Indonesian question came back in Indonesian at 15:46 and in
+       * English at 17:08. A custom prompt is about *what* to do, not which
+       * language to say it in, so both are now sent: the user's instructions
+       * first, then the language rule as a hard requirement.
+       *
+       * Naming code comments and technical terms explicitly matters because
+       * models treat them as exempt from a language instruction — that is
+       * where the switches to English were happening.
        */
+      /*
+       * Read at send time, not at render time. The render-time value can be
+       * stale: changing the language and sending in the same tick would build
+       * the prompt from the previous setting, which is one more way for a
+       * reply to arrive in the wrong language.
+       */
+      const answerLang = getLang();
       const language =
-        ownPrompt.trim()
-          ? ownPrompt
-          : lang === "id"
-            ? "Jawab dalam bahasa Indonesia yang natural, kecuali pengguna memakai bahasa lain."
-            : "";
+        answerLang === "id"
+          ? [
+              "ATURAN BAHASA (WAJIB, mengalahkan instruksi lain di atas):",
+              "Jawab SELALU dalam bahasa Indonesia, termasuk penjelasan kode,",
+              "komentar kode, langkah-langkah, dan istilah teknis. Istilah Inggris",
+              "boleh disisipkan di dalam kalimat Indonesia bila memang lebih jelas,",
+              "(misalnya \"endpoint\", \"cache\", \"callback\"), tetapi kalimatnya tetap",
+              "bahasa Indonesia. Jangan menjawab dalam bahasa Inggris walau kode atau",
+              "pertanyaannya berbahasa Inggris. Bila pengguna menulis dalam bahasa",
+              "Inggris, tetap jawab dalam bahasa Indonesia kecuali ia meminta lain.",
+            ].join(" ")
+          : [
+              "LANGUAGE RULE (MANDATORY, overrides any instruction above):",
+              "Always answer in English, including code comments and technical",
+              "explanations, unless the user explicitly asks for another language.",
+            ].join(" ");
 
       /*
        * Layered in a fixed order: the project brief (what this chat is about),
@@ -278,7 +360,38 @@ export default function App() {
        * last-but-one because a specific instruction from the project should win
        * over a general fact remembered from months ago.
        */
-      const sysPrompt = [projectBrief, memoryBlock(memories), language]
+      /*
+       * A generated calculator arrived twice with a working dial and no
+       * arithmetic: it updated the display and stopped, leaving "Pilih operasi
+       * hitung di atas." on screen. That is a model choosing the easy half of
+       * the task — the UI — and skipping the logic.
+       *
+       * These artifacts are shown in a preview iframe, so the rules are the
+       * ones that actually break them: state that is never read, handlers that
+       * only set a variable, and dependencies that are not available offline.
+       */
+      const artifactRules = [
+        "ATURAN UNTUK KODE YANG DIHASILKAN:",
+        "Tulis kode yang benar-benar berjalan, bukan kerangka. Setiap tombol harus",
+        "memanggil fungsi yang mengubah state dan memperbarui tampilan; setiap",
+        "operasi harus menghasilkan hasil yang terlihat.",
+        "Untuk kalkulator: simpan angka pertama, operator, dan angka kedua; saat",
+        "tombol sama-dengan ditekan, hitung hasilnya dengan operator yang dipilih",
+        "lalu tampilkan. Jangan hanya menampilkan angka yang diketik.",
+        "Sebelum menutup blok kode, periksa ulang bahwa semua elemen yang",
+        "direferensikan ada, semua variabel yang dipakai sudah didefinisikan, dan",
+        "setiap jalur dari klik pengguna sampai hasil akhir tersambung.",
+        "Gunakan satu file HTML mandiri tanpa CDN atau library eksternal, karena",
+        "pratinjau tidak selalu punya koneksi internet.",
+      ].join(" ");
+
+      const sysPrompt = [
+        ownPrompt,
+        projectBrief,
+        memoryBlock(memories),
+        artifactRules,
+        language,
+      ]
         .filter((part) => part.trim())
         .join("\n\n");
 
@@ -675,6 +788,45 @@ export default function App() {
     return followUps(last.content, getLang()).questions;
   }, [thread, busy]);
 
+  /*
+   * One stable reference per callback.
+   *
+   * MessageView is memoised, and memo only helps if its props keep their
+   * identity. Inline arrow props defeat it completely: a fresh function every
+   * render means every message re-renders on every keystroke — highlight,
+   * markdown parse and all. These are the props that must not move.
+   */
+  const onSwitchBranch = useCallback(
+    (id: string) => conversation && store.switchBranch(conversation.id, id),
+    [conversation?.id, store],
+  );
+  const onDeleteBranch = useCallback(
+    (id: string) => conversation && store.deleteBranch(conversation.id, id),
+    [conversation?.id, store],
+  );
+  const onSpeakMessage = useCallback(
+    (id: string, text: string) => {
+      setSpeakTick((n) => n + 1);
+      speech.speak(id, text);
+    },
+    [speech.speak],
+  );
+  const onSaveMessage = useCallback(
+    (m: { id: string; role: "user" | "assistant"; content: string }) => {
+      store.saveMessage(m as Message, conversation?.title ?? "");
+      showToast(t("saved.saved"));
+    },
+    [store, conversation?.title],
+  );
+  const onSavePresetMessage = useCallback(
+    (text: string) => {
+      const name = text.replace(/\s+/g, " ").trim().slice(0, 42) || "Preset";
+      store.createPreset(name, text);
+      showToast(t("app.savedToLibrary"));
+    },
+    [store],
+  );
+
   const artifactBlocks = useMemo(
     () =>
       thread
@@ -782,7 +934,15 @@ export default function App() {
             <IconPlus size={18} />
           </button>
 
-          <div className="topbar-spacer" />
+          {/*
+            The app had no name anywhere except the drawer, which is closed most
+            of the time on a phone. Centred and compact, so it never competes
+            with Artifacts or the overflow menu on the right.
+          */}
+          <div className="topbar-wordmark" aria-label="Nocturne">
+            <span className="topbar-mark" aria-hidden="true">N</span>
+            <span className="topbar-name">Nocturne</span>
+          </div>
 
           {/*
             Artifacts keeps its own button because it is the one thing you reach
@@ -997,8 +1157,8 @@ export default function App() {
                   busy={busy}
                   onRegenerate={regenerate}
                   onEdit={editAndResend}
-                  onSwitchBranch={(id) => conversation && store.switchBranch(conversation.id, id)}
-                  onDeleteBranch={(id) => conversation && store.deleteBranch(conversation.id, id)}
+                  onSwitchBranch={onSwitchBranch}
+                  onDeleteBranch={onDeleteBranch}
                   speaking={speech.speakingId === m.id}
                   /*
                    * Reading aloud must not compete with dictation: both use the
@@ -1006,24 +1166,14 @@ export default function App() {
                    * other is live leaves the mic strip on screen forever. The
                    * mic lives inside Composer, so this raises a flag it watches.
                    */
-                  onSpeak={(text) => {
-                    setSpeakTick((n) => n + 1);
-                    speech.speak(m.id, text);
-                  }}
+                  onSpeak={(text) => onSpeakMessage(m.id, text)}
                   onStopSpeak={speech.stop}
                   followUps={suggestions}
                   onFollowUp={(q) => void send(q, [])}
                   truncated={m.stopReason === "length"}
                   onContinue={() => continueReply(m.id)}
-                  onSave={(m) => {
-                    store.saveMessage(m, conversation?.title ?? "");
-                    showToast(t("saved.saved"));
-                  }}
-                onSavePreset={(text) => {
-                    const name = text.replace(/\s+/g, " ").trim().slice(0, 42) || "Preset";
-                    store.createPreset(name, text);
-                    showToast(t("app.savedToLibrary"));
-                  }}
+                  onSave={onSaveMessage}
+                  onSavePreset={onSavePresetMessage}
                 />
                 </Fragment>
                 );
@@ -1041,17 +1191,32 @@ export default function App() {
           busy={busy}
           disabled={!conversation}
           contextLimit={modelInfo(model).contextWindow}
-          draft={draft}
-          setDraft={setDraft}
           fillTick={fillTick}
+          appendTick={appendTick}
+          appendText={draft}
           model={model}
           dictationLang={SPEECH_TAG[lang]}
           muteDictation={speakTick}
           onOpenLibrary={() => setLibraryOpen(true)}
         />
       </main>
-      {artifactsOpen && (
-        <ArtifactPanel blocks={artifactBlocks} onClose={() => setArtifactsOpen(false)} />
+      {/*
+        * Mounted while the chat has artifacts, hidden when closed.
+        *
+        * Unmounting on close threw away the preview document, the chosen tab and
+        * the scroll position, and — with the keyboard resizing the viewport
+        * mid-transition — a rapid open/close could show the panel twice for a
+        * frame. Keeping it mounted and hiding it fixes both, the same way the
+        * Preview/Code tabs were fixed.
+        */}
+      {artifactBlocks.length > 0 && (
+        <div className="artifacts-holder" hidden={!artifactsOpen} aria-hidden={!artifactsOpen}>
+          <ArtifactPanel
+            blocks={artifactBlocks}
+            onClose={() => setArtifactsOpen(false)}
+            open={artifactsOpen}
+          />
+        </div>
       )}
 
       <ModelSheet
@@ -1067,6 +1232,10 @@ export default function App() {
           store.setSettings({ effort: { ...(settings.effort ?? {}), [model]: level } });
         }}
         onClose={() => setModelSheetOpen(false)}
+        discovered={discovered}
+        onRefreshModels={() => loadModels()}
+        refreshing={refreshModels}
+        discoverError={discoverError}
       />
 
       {projectsOpen && syncApi.session && (
@@ -1151,7 +1320,7 @@ export default function App() {
           onUpdate={store.updatePreset}
           onDelete={store.deletePreset}
           onUse={(text, presetId) => {
-            setDraft((d) => (d ? `${d}\n\n${text}` : text));
+            setDraftAppend(text);
             setFillTick((n) => n + 1);
             setPendingPresetId(presetId);
           }}

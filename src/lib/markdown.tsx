@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { tokenize } from "./highlight";
 
 /**
@@ -216,12 +216,18 @@ export function splitThinking(source: string): { thinking: string[]; answer: str
   return { thinking: blocks, answer: answer.replace(/^\s*\n+/, "") };
 }
 
-export function Markdown({ source }: { source: string }) {
+/*
+ * Memoised on `source`: the body is a hand-written parser that walks every
+ * line and builds the element tree from scratch. On a long answer with three
+ * code blocks that is real work, and redoing it because a toast appeared is
+ * wasted frames on a phone.
+ */
+export const Markdown = memo(function Markdown({ source }: { source: string }) {
   // Reasoning is stripped, not shown: it is the model talking to itself, and
   // in mixed languages it reads as garbage. Only the answer is rendered.
   const { answer } = splitThinking(source);
   return <MarkdownBody source={answer} />;
-}
+});
 
 function MarkdownBody({ source }: { source: string }) {
   const lines = source.split("\n");

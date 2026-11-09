@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { effortOptions, modelInfo, type EffortLevel } from "../lib/providers";
 import { t } from "../lib/i18n";
 import { IconCheck, IconSpark, IconX } from "./Icons";
@@ -12,6 +12,16 @@ interface Props {
   onPickModel: (model: string) => void;
   onPickEffort: (level: EffortLevel) => void;
   onClose: () => void;
+  /**
+   * Models read from the provider's own /v1/models with the user's key, on top
+   * of the built-in list. Optional so the sheet still works offline.
+   */
+  discovered?: string[];
+  /** Asks the provider again; the sheet says what went wrong if it fails. */
+  onRefreshModels?: () => void;
+  refreshing?: boolean;
+  /** Why discovery found nothing, if it did. Translated by the caller. */
+  discoverError?: string | null;
 }
 
 /**
@@ -28,6 +38,10 @@ interface Props {
  * without knowing which reads images or which is fast is guesswork.
  */
 export function ModelSheet({
+  discovered = [],
+  onRefreshModels,
+  refreshing = false,
+  discoverError = null,
   open,
   model,
   models,
@@ -49,7 +63,33 @@ export function ModelSheet({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
+  /*
+   * Every hook runs before the early return below. A useState placed after it
+   * is skipped on a closed sheet, and the next open renders more hooks than the
+   * previous pass — React throws "Rendered more hooks than during the previous
+   * render" and the whole screen dies. The custom-model field is what exposed
+   * this; it is a good reason never to put state below a `return null`.
+   */
+  const [custom, setCustom] = useState("");
+  const useCustom = useCallback(() => {
+    const id = custom.trim();
+    if (!id) return;
+    onPickModel(id);
+    setCustom("");
+    onClose();
+  }, [custom, onPickModel, onClose]);
+
   if (!open) return null;
+
+  /*
+   * Discovered models go after the ones we know, because the known list is
+   * ordered by usefulness and the provider's list is alphabetical. A model
+   * that exists in both appears once.
+   */
+  const allModels = (() => {
+    const seen = new Set(models);
+    return [...models, ...discovered.filter((m) => !seen.has(m) && seen.add(m))];
+  })();
 
   const levels = effortOptions(model);
   const current = modelInfo(model);
@@ -70,7 +110,7 @@ export function ModelSheet({
 
         <div className="sheet-body">
           <div className="sheet-group-label">{t("model.groupModel")}</div>
-          {models.map((m) => {
+          {allModels.map((m) => {
             const info = modelInfo(m);
             const active = m === model;
             return (
@@ -95,6 +135,41 @@ export function ModelSheet({
               </button>
             );
           })}
+
+          {/*
+            A key is not a list. A valid Anthropic key can call a model that was
+            released after this build, so the id is typed freely here rather
+            than waiting for a release.
+          */}
+          <div className="sheet-group-label" style={{ marginTop: 14 }}>
+            {t("model.customLabel")}
+          </div>
+          <div className="model-custom">
+            <input
+              className="model-custom-input"
+              value={custom}
+              placeholder={t("model.customPlaceholder")}
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              onChange={(e) => setCustom(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") useCustom();
+              }}
+            />
+            <button className="model-custom-use" onClick={useCustom} disabled={!custom.trim()}>
+              {t("model.customUse")}
+            </button>
+          </div>
+          <div className="model-refresh">
+            <button className="model-refresh-btn" onClick={onRefreshModels} disabled={refreshing}>
+              {refreshing ? t("model.refreshing") : t("model.refresh")}
+            </button>
+            {discoverError && <span className="model-refresh-note">{discoverError}</span>}
+            {!discoverError && discovered.length > 0 && (
+              <span className="model-refresh-note">{t("model.found", { n: discovered.length })}</span>
+            )}
+          </div>
 
           {levels && (
             <>

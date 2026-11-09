@@ -119,6 +119,7 @@ body {
 /* ------------------------------- topbar --------------------------------- */
 
 .topbar {
+  position: relative; /* anchors the centred wordmark */
   height: 56px;
   flex: 0 0 56px;
   padding: 0 12px;
@@ -1489,6 +1490,18 @@ body {
   background: var(--ember);
 }
 
+/*
+ * The panel stays mounted and is hidden when closed, so its iframe keeps its
+ * document and its chosen tab. `display: contents` lets the inner <aside> keep
+ * its own width and border without this wrapper taking part in the layout.
+ */
+.artifacts-holder {
+  display: contents;
+}
+.artifacts-holder[hidden] {
+  display: none;
+}
+
 .artifacts {
   display: flex;
   flex-direction: column;
@@ -2511,4 +2524,71 @@ body {
     margin-top: 48px;
     max-height: calc(100dvh - 60px);
   }
+}
+
+/* -------------------------- model id, free text -------------------------- */
+
+/*
+ * A hardcoded list is always behind. This field takes any id the provider
+ * accepts, so a model released this morning works without a new build.
+ */
+.model-custom {
+  display: flex;
+  gap: 8px;
+  padding: 0 2px;
+}
+.model-custom-input {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--ink-700, #2c2739);
+  background: var(--ink-850, #1a1722);
+  color: var(--ink-100);
+  font-size: 14px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  -webkit-appearance: none;
+}
+.model-custom-input:focus {
+  outline: none;
+  border-color: var(--ember, #d8a24a);
+}
+.model-custom-input::placeholder {
+  color: var(--ink-500);
+  font-family: inherit;
+}
+.model-custom-use {
+  flex: 0 0 auto;
+  padding: 0 16px;
+  border-radius: 11px;
+  border: 0;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--ember, #d8a24a);
+  color: #0b0b0e;
+}
+.model-custom-use:disabled {
+  opacity: 0.4;
+}
+.model-refresh {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 2px 0;
+  flex-wrap: wrap;
+}
+.model-refresh-btn {
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--ink-700, #2c2739);
+  background: transparent;
+  color: var(--ink-300);
+  font-size: 12.5px;
+}
+.model-refresh-btn:disabled {
+  opacity: 0.55;
+}
+.model-refresh-note {
+  font-size: 12px;
+  color: var(--ink-500);
 }

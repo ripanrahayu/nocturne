@@ -10,6 +10,8 @@ interface Props {
   /** every code block in the conversation, newest reply first */
   blocks: { lang: string; code: string; messageId: string }[];
   onClose: () => void;
+  /** Hidden rather than unmounted when closed; see the comment in App. */
+  open?: boolean;
 }
 
 /**
@@ -21,7 +23,7 @@ interface Props {
  * re-runs while a reply is still streaming, so a half-written document does not
  * flash on screen and reload on every token.
  */
-export function ArtifactPanel({ blocks, onClose }: Props) {
+export function ArtifactPanel({ blocks, onClose, open = true }: Props) {
   const artifacts = useMemo(
     () =>
       blocks.flatMap((b) =>
@@ -44,7 +46,7 @@ export function ArtifactPanel({ blocks, onClose }: Props) {
 
   const active = artifacts.find((a) => a.id === selected) ?? artifacts[0];
 
-  if (!active) {
+  if (!artifacts.length) {
     return (
       <aside className="artifacts">
         <div className="artifacts-head">

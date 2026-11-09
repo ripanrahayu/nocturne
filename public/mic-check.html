@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mic Check — Nocturne</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 18px 16px 60px;
+    font: 15px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #14121a; color: #efeaf7;
+    -webkit-text-size-adjust: 100%;
+  }
+  h1 { font-size: 17px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: #9d95ad; font-size: 13px; margin: 0 0 18px; }
+  button {
+    font: inherit; font-weight: 600;
+    padding: 13px 18px; border-radius: 12px; border: 0;
+    background: #7c5cff; color: #fff; width: 100%; margin-bottom: 10px;
+  }
+  button:disabled { opacity: .45; }
+  button.stop { background: #b23a48; }
+  .log {
+    margin-top: 16px; padding: 12px;
+    background: #1d1a26; border-radius: 12px;
+    font: 12px/1.55 ui-monospace, "SF Mono", Menlo, monospace;
+    white-space: pre-wrap; word-break: break-word;
+    max-height: 62vh; overflow: auto;
+    border: 1px solid #2c2739;
+  }
+  .k { color: #8f7bff; }
+  .ok { color: #57d38c; }
+  .bad { color: #ff6b7a; }
+  .warn { color: #ffc457; }
+  #heard {
+    margin-top: 14px; padding: 14px;
+    background: #241f30; border-radius: 12px;
+    min-height: 48px; border: 1px solid #3a3350;
+    font-size: 16px;
+  }
+  .lbl { color: #9d95ad; font-size: 12px; text-transform: uppercase;
+         letter-spacing: .08em; margin: 18px 0 6px; }
+</style>
+</head>
+<body>
+
+<h1>Mic Check</h1>
+<p class="sub">Halaman ini melaporkan apa yang benar-benar dikatakan mesin pengenal suara Android-mu. Tidak ada yang dikirim ke server.</p>
+
+<button id="go">Mulai mendengarkan</button>
+<button id="stop" class="stop" disabled>Berhenti</button>
+
+<div class="lbl">Teks yang diterima</div>
+<div id="heard">—</div>
+
+<div class="lbl">Log mentah</div>
+<div class="log" id="log"></div>
+
+<script>
+/*
+ * A standalone probe, deliberately not part of the app.
+ *
+ * Four attempts at the dictation bug were made by reading the app's code and
+ * reasoning about it. Each one described a plausible failure and none was the
+ * real one, because the app only ever says "Menunggu suara…" whether the engine
+ * is silent, refused, or happily producing results that the app then drops.
+ * This page removes the app from the question. It subscribes to the same
+ * events, prints every one of them with its timestamp, and shows the text.
+ *
+ * Whatever this page reports is the ground truth for the next fix.
+ */
+const logEl = document.getElementById("log");
+const heardEl = document.getElementById("heard");
+const goBtn = document.getElementById("go");
+const stopBtn = document.getElementById("stop");
+
+const t0 = Date.now();
+const lines = [];
+
+function log(msg, cls) {
+  const dt = String(Date.now() - t0).padStart(6, " ");
+  lines.push(dt + "ms  " + msg);
+  if (lines.length > 400) lines.shift();
+  logEl.innerHTML = lines
+    .map((l) => '<span class="' + (cls || "") + '">' + esc(l) + "</span>")
+    .join("\n");
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function esc(s) {
+  return String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+}
+
+/* ---- environment, reported before anything is attempted ---- */
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+log("SpeechRecognition: " + (SR ? "ada" : "TIDAK ADA"), SR ? "ok" : "bad");
+log("window.isSecureContext: " + window.isSecureContext, window.isSecureContext ? "ok" : "bad");
+log("mediaDevices.getUserMedia: " + (navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? "ada" : "TIDAK ADA"));
+log("navigator.permissions: " + (navigator.permissions ? "ada" : "TIDAK ADA"));
+log("bahasa browser: " + navigator.language + " / " + (navigator.languages || []).join(","));
+log("UA: " + navigator.userAgent);
+
+if (navigator.permissions && navigator.permissions.query) {
+  navigator.permissions.query({ name: "microphone" })
+    .then((s) => {
+      log("izin mikrofon: " + s.state, s.state === "granted" ? "ok" : "warn");
+      s.onchange = () => log("izin berubah: " + s.state);
+    })
+    .catch((e) => log("izin mikrofon tidak bisa dibaca: " + e.message, "warn"));
+}
+
+let rec = null;
+let want = false;
+
+function build(lang) {
+  const r = new SR();
+  r.lang = lang;
+  r.continuous = false;
+  r.interimResults = true;
+  r.maxAlternatives = 1;
+
+  r.onstart = () => log("onstart", "ok");
+  r.onaudiostart = () => log("onaudiostart", "ok");
+  r.onsoundstart = () => log("onsoundstart", "ok");
+  r.onspeechstart = () => log("onspeechstart", "ok");
+  r.onspeechend = () => log("onspeechend");
+  r.onsoundend = () => log("onsoundend");
+  r.onaudioend = () => log("onaudioend");
+
+  r.onresult = (e) => {
+    log("onresult  resultIndex=" + e.resultIndex + "  length=" + e.results.length, "ok");
+    let whole = "";
+    for (let i = 0; i < e.results.length; i++) {
+      const res = e.results[i];
+      const txt = String(res[0].transcript || "");
+      whole += txt;
+      log("   [" + i + "] final=" + res.isFinal + " conf=" + res[0].confidence + " «" + txt + "»");
+    }
+    heardEl.textContent = whole.trim() || "—";
+  };
+
+  r.onerror = (e) => {
+    log("onerror: " + e.error + (e.message ? " — " + e.message : ""), "bad");
+  };
+
+  r.onend = () => {
+    log("onend   (teks terakhir: «" + heardEl.textContent + "»)", "warn");
+    rec = null;
+    /*
+     * One retry on a new object, so a single short session does not end the
+     * test. No silent restart loops: this page is for reading, not listening
+     * forever.
+     */
+    if (want) {
+      log("mengulang sesi baru…");
+      setTimeout(() => want && start(lang), 250);
+    } else {
+      goBtn.disabled = false;
+      stopBtn.disabled = true;
+    }
+  };
+
+  return r;
+}
+
+let lang = "id-ID";
+
+function start(useLang) {
+  lang = useLang || lang;
+  if (!SR) return;
+  heardEl.textContent = "—";
+  want = true;
+  goBtn.disabled = true;
+  stopBtn.disabled = false;
+  log("--- mulai, lang=" + lang + " ---");
+  rec = build(lang);
+  try {
+    rec.start();
+    log("start() dipanggil tanpa error", "ok");
+  } catch (err) {
+    log("start() GAGAL: " + err.name + " — " + err.message, "bad");
+    want = false;
+    rec = null;
+    goBtn.disabled = false;
+    stopBtn.disabled = true;
+  }
+}
+
+goBtn.onclick = () => start("id-ID");
+stopBtn.onclick = () => {
+  want = false;
+  try { rec && rec.abort(); } catch (e) { log("abort gagal: " + e.message); }
+  goBtn.disabled = false;
+  stopBtn.disabled = true;
+  log("--- dihentikan oleh pengguna ---");
+};
+</script>
+</body>
+</html>

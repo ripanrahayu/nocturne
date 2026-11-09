@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { Message, Usage } from "../lib/types";
 import { Markdown, splitThinking } from "../lib/markdown";
 import { clockTime, copyText, downloadFile, formatCost, formatTokens, relativeTime } from "../lib/utils";
@@ -68,7 +68,7 @@ interface Props {
   onFollowUp?: (question: string) => void;
 }
 
-export function MessageView({
+function MessageViewInner({
   conversation,
   message,
   isStreaming,
@@ -378,3 +378,12 @@ export function MessageView({
     </div>
   );
 }
+
+/*
+ * Memoised because App re-renders for reasons that have nothing to do with
+ * any given message — opening a sheet, a toast, the sidebar. Without this, every
+ * one of those re-parsed the markdown and re-highlighted the code of every
+ * message on screen. The props are kept stable at the call site for the same
+ * reason; a memo around unstable props is decoration.
+ */
+export const MessageView = memo(MessageViewInner);

@@ -382,6 +382,45 @@ select {
   flex: 1;
 }
 
+/*
+ * The wordmark is centred without a flex spacer on each side: the buttons
+ * right of it are not the same width as the one on the left, so two spacers
+ * would put it visibly off-centre. Absolute centring ignores them, and
+ * pointer-events: none keeps it out of the way of the controls.
+ */
+.topbar-wordmark {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  user-select: none;
+}
+.topbar-mark {
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: #0b0b0e;
+  background: var(--ember, #d8a24a);
+}
+.topbar-name {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink-300);
+}
+/* On a narrow phone the buttons need the room more than the name does. */
+@media (max-width: 380px) {
+  .topbar-name { display: none; }
+}
+
 .icon-btn {
   width: 34px;
   height: 34px;

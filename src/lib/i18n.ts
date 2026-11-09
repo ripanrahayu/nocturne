@@ -281,6 +281,15 @@ const en: Dict = {
   "about.syncedOn": "Your chats are backed up to your own private account ({email}). Nobody else can read them.",
   "about.syncedOff": "Sign in if you want your chats backed up. Without an account, nothing leaves your phone except the message itself.",
   "about.syncedNone": "Backup is not set up in this version, so nothing leaves your phone except the message itself.",
+  "model.customLabel": "Your own model id",
+  "model.customPlaceholder": "e.g. claude-sonnet-5-5",
+  "model.customUse": "Use",
+  "model.refresh": "Check the provider for models",
+  "model.refreshing": "Checking…",
+  "model.found": "{n} extra models found",
+  "model.errAuth": "The key was refused.",
+  "model.errNetwork": "The provider did not answer.",
+  "model.errOther": "Could not read the model list.",
 };
 
 const id: Dict = {
@@ -572,6 +581,15 @@ const id: Dict = {
   "about.syncedOn": "Chat-mu dicadangkan ke akun pribadimu ({email}). Orang lain tidak bisa membacanya.",
   "about.syncedOff": "Masuk kalau ingin chat-mu dicadangkan. Tanpa akun, tidak ada yang keluar dari HP-mu selain pesannya sendiri.",
   "about.syncedNone": "Cadangan belum diatur di versi ini, jadi tidak ada yang keluar dari HP-mu selain pesannya sendiri.",
+  "model.customLabel": "Model milikmu sendiri",
+  "model.customPlaceholder": "mis. claude-sonnet-5-5",
+  "model.customUse": "Pakai",
+  "model.refresh": "Cek model terbaru dari provider",
+  "model.refreshing": "Memeriksa…",
+  "model.found": "{n} model tambahan ditemukan",
+  "model.errAuth": "Kuncinya ditolak.",
+  "model.errNetwork": "Provider tidak menjawab.",
+  "model.errOther": "Daftar model tidak bisa dibaca.",
 };
 
 const DICTS: Record<Lang, Dict> = { en, id };

@@ -12,8 +12,19 @@ interface Props {
   busy: boolean;
   disabled?: boolean;
   contextLimit: number;
-  draft: string;
-  setDraft: (v: string) => void;
+  /**
+   * The draft lives *here*, not in App.
+   *
+   * It used to be App state, which meant every keystroke re-rendered the whole
+   * application: the sidebar, every message, every syntax-highlighted code
+   * block, every artifact iframe. Typing in a long chat was visibly slow and
+   * nothing else was to blame. A text field's value is nobody else's business
+   * until it is sent, so it stays local and App only hears about it on send.
+   *
+   * `draft` remains as a seed for the rare case where App needs to set the
+   * text itself; `fillTick` is what actually applies it.
+   */
+  draft?: string;
   onOpenLibrary: () => void;
   /** BCP-47 tag for dictation, following the interface language. */
   dictationLang?: string;
@@ -30,6 +41,13 @@ interface Props {
    * field focused — it now reads unmistakably as a draft waiting for them.
    */
   fillTick?: number;
+  /**
+   * A counter that means "append `appendText` to whatever is in the box". A
+   * preset is added to the sentence the user already started, not swapped for
+   * it, and since the box owns its own value App cannot do the appending.
+   */
+  appendTick?: number;
+  appendText?: string;
   /** The active model; images are only accepted by some. */
   model?: string;
   /** Opens the model and effort sheet. */
@@ -40,13 +58,14 @@ interface Props {
 
 export function Composer({
   fillTick = 0,
+  appendTick = 0,
+  appendText = "",
   onSend,
   onStop,
   busy,
   disabled,
   contextLimit,
-  draft,
-  setDraft,
+  draft = "",
   onOpenLibrary,
   dictationLang = "id-ID",
   muteDictation = 0,
@@ -57,6 +76,11 @@ export function Composer({
 }: Props) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [text, setTextValue] = useState<string>(draft ?? "");
+  const textRef = useRef(text);
+  textRef.current = text;
+  /* Named for old call sites below; it is only ever the local setter now. */
+  const setDraft = setTextValue;
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
   /*
@@ -64,8 +88,8 @@ export function Composer({
    * whatever `draft` was at that moment. This ref keeps them looking at the
    * live value instead.
    */
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
+  const draftRef = useRef(text);
+  draftRef.current = text;
 
   /*
    * Dictation appends to whatever is already typed rather than replacing it:
@@ -100,12 +124,23 @@ export function Composer({
     if (!ta) return;
     ta.style.height = "auto";
     ta.style.height = `${Math.min(ta.scrollHeight, 260)}px`;
-  }, [draft]);
+  }, [text]);
 
-  // Someone filled the box from outside: put the caret at the end and focus, so
-  // the text reads as a draft to edit rather than something already sent.
+  /*
+   * Someone filled the box from outside: take the seed, then put the caret at
+   * the end and focus, so the text reads as a draft to edit rather than
+   * something already sent. Keyed on fillTick alone — draft is only a seed and
+   * must not fight the user's typing.
+   */
+  useEffect(() => {
+    if (!appendTick) return;
+    setTextValue((cur) => (cur ? `${cur.replace(/\s+$/, "")}\n\n${appendText}` : appendText));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appendTick]);
+
   useEffect(() => {
     if (!fillTick) return;
+    if (typeof draft === "string") setTextValue(draft);
     const ta = taRef.current;
     if (!ta) return;
     requestAnimationFrame(() => {
@@ -113,6 +148,7 @@ export function Composer({
       ta.setSelectionRange(ta.value.length, ta.value.length);
       ta.scrollTop = ta.scrollHeight;
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fillTick]);
 
   useEffect(() => {
@@ -127,10 +163,10 @@ export function Composer({
   }, []);
 
   const submit = () => {
-    const text = draft.trim();
+    const body = text.trim();
     if ((!text && attachments.length === 0) || busy || disabled) return;
-    onSend(text, attachments);
-    setDraft("");
+    onSend(body, attachments);
+    setTextValue("");
     setAttachments([]);
     requestAnimationFrame(() => taRef.current?.focus());
   };
@@ -158,8 +194,21 @@ export function Composer({
   const images = attachments.filter((a) => a.mime.startsWith("image/"));
   const blindImages = !!model && !supportsVision(model) && images.length > 0;
 
-  const tokenEst = estimateTokens(draft) +
-    attachments.reduce((n, a) => n + estimateTokens(a.text ?? ""), 0);
+  /*
+   * Debounced. estimateTokens walks the whole draft, and running it on every
+   * keystroke of a long message is exactly the kind of work that makes typing
+   * feel heavy on a phone. 300 ms after typing stops is soon enough to be
+   * invisible and late enough to be free.
+   */
+  const [tokenEst, setTokenEst] = useState(0);
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setTokenEst(
+        estimateTokens(text) + attachments.reduce((n, a) => n + estimateTokens(a.text ?? ""), 0),
+      );
+    }, 300);
+    return () => clearTimeout(id);
+  }, [text, attachments]);
   const nearLimit = contextLimit > 0 && tokenEst > contextLimit;
 
   return (
@@ -200,7 +249,7 @@ export function Composer({
         <textarea
           ref={taRef}
           data-fill-tick={fillTick}
-          value={draft}
+          value={text}
           placeholder={t("composer.placeholder")}
           rows={1}
           disabled={disabled}
@@ -328,7 +377,7 @@ export function Composer({
             <button
               className="send-btn"
               onClick={submit}
-              disabled={disabled || (!draft.trim() && attachments.length === 0)}
+              disabled={disabled || (!text.trim() && attachments.length === 0)}
               title="Send"
             >
               <IconSend size={16} />
