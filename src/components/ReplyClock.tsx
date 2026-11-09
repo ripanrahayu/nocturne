@@ -56,11 +56,28 @@ export function ReplyClock({ startedAt, streaming, elapsedMs, words = 0 }: Props
   const showTime = total >= 1000;
   const time = showTime ? `${formatElapsed(total)}s` : null;
 
+  /*
+   * "Answering" is a lie while nothing has arrived: some models spend ten or
+   * twenty seconds composing the whole reply before sending a single
+   * character, and a static label through that silence looks frozen. Saying
+   * "Thinking" names what is actually happening.
+   */
+  const composing = streaming && words === 0;
+
   if (!streaming && elapsedMs == null) return null;
 
   return (
     <span className={`reply-clock${streaming ? " live" : ""}`} aria-live="off">
-      {streaming && <span className="reply-clock-state">Answering</span>}
+      {streaming && (
+        <span className="reply-clock-state">{composing ? "Thinking" : "Answering"}</span>
+      )}
+      {composing && (
+        <span className="reply-clock-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+      )}
       {streaming && showTime && <span className="reply-clock-dot">·</span>}
       {time && <span className="reply-clock-n">{time}</span>}
       {words > 0 && (
@@ -71,11 +88,7 @@ export function ReplyClock({ startedAt, streaming, elapsedMs, words = 0 }: Props
           </span>
         </>
       )}
-      {streaming && !showTime && words === 0 && (
-        <span className="reply-clock-dot" aria-hidden="true">
-          …
-        </span>
-      )}
+      {streaming && !showTime && words === 0 && null}
     </span>
   );
 }

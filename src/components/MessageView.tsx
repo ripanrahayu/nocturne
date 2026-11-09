@@ -3,6 +3,7 @@ import type { Message, Usage } from "../lib/types";
 import { Markdown, splitThinking } from "../lib/markdown";
 import { clockTime, copyText, downloadFile, formatCost, formatTokens, relativeTime } from "../lib/utils";
 import { ReplyClock } from "./ReplyClock";
+import { ProgressiveText } from "./ProgressiveText";
 import { modelInfo } from "../lib/providers";
 import type { Conversation } from "../lib/types";
 import { siblingIndex, siblingsOf } from "../lib/tree";
@@ -202,7 +203,16 @@ export function MessageView({
           )
         ) : (
           <div className="assistant-body">
-            <Markdown source={message.content} />
+            {/*
+              Some models deliver a whole answer in one lump, which makes the
+              text jump and look glitched. Revealing it at a readable pace
+              turns that burst into something that reads like typing.
+            */}
+            <ProgressiveText
+              text={message.content}
+              streaming={isStreaming}
+              render={(shown) => <Markdown source={shown} />}
+            />
             {isStreaming && <span className="caret" />}
             {(isStreaming || message.elapsedMs != null) && (
               <div className="reply-meta">
