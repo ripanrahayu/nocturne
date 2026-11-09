@@ -2260,6 +2260,21 @@ body {
 
 .chat-menu {
   position: relative;
+  /*
+   * Pinned to the right edge.
+   *
+   * The wordmark is absolutely positioned, so it occupies no space in the flex
+   * row. Without something taking up the slack, the Artifacts button and this
+   * menu sat immediately after the two left-hand buttons in the middle of the
+   * bar. `margin-left: auto` on the last group pushes everything after it to the
+   * end, which is where an overflow menu belongs on every other app.
+   */
+  margin-left: auto;
+}
+
+/* With nothing yet in it, the menu is the last child and this is enough. */
+.topbar > .chat-menu ~ * {
+  margin-left: 0;
 }
 
 .chat-menu-away {
