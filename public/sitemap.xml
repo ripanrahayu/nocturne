@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  One URL: the app itself, and only when someone is signed in.
+
+  No share links appear here. A sitemap is an invitation to index, and a share
+  token is a private conversation that happens to have a URL — listing one would
+  be the exact leak the RLS change in supabase/share-token-scoped.sql closes.
+  robots.txt disallows /s/ as well; this file simply never advertises it.
+-->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://nocturne-liard.vercel.app/</loc>
+    <changefreq>monthly</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>

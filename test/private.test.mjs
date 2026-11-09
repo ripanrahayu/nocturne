@@ -39,9 +39,18 @@ ok(
 );
 
 const switchDoor = login.slice(login.indexOf("login-switch"));
+/*
+ * Two conditions guard this now, and both are required.
+ *
+ * `privateMode` is this build refusing new accounts. `signupReady` is Supabase
+ * reporting `disable_signup` — the server refusing them, which hides nothing on
+ * its own but means the form would fail after being filled in. Matching either
+ * one alone would let the other be dropped silently, so require both.
+ */
+const switchGuard = login.slice(0, login.indexOf("login-switch"));
 ok(
   "the create-account switch is hidden on a private build too",
-  /\{!privateMode && \(/.test(login.slice(0, login.indexOf("login-switch"))),
+  /\{!privateMode && signupReady && \(/.test(switchGuard),
   "a stranger could still create an account in Supabase",
 );
 ok("the switch is what the slice actually saw", /Create one/.test(switchDoor), switchDoor.slice(0, 60));

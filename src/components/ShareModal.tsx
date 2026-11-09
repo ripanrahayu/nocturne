@@ -4,6 +4,7 @@ import type { Conversation } from "../lib/types";
 import type { Session } from "../lib/supabase";
 import { copyText } from "../lib/utils";
 import { IconCheck, IconCopy, IconTrash, IconX } from "./Icons";
+import { Markdown } from "../lib/markdown";
 import { t } from "../lib/i18n";
 
 interface Props {
@@ -202,7 +203,21 @@ export function SharedView({ token }: { token: string }) {
         {state.messages.map((m, i) => (
           <article key={i} className={`shared-msg ${m.role}`}>
             <div className="shared-who">{m.role === "user" ? "You" : "Assistant"}</div>
-            <div className="shared-body">{m.content}</div>
+            {/*
+             * The same renderer the chat view uses.
+             *
+             * A shared page used to print the raw string, so a reply that was
+             * all headings and fenced code arrived as a wall of backticks and
+             * hashes. Sharing is the one moment the content is shown to someone
+             * who cannot ask for it again, which made it the worst place to
+             * lose the formatting.
+             *
+             * Markdown builds React elements rather than HTML, so this stays
+             * escaped: `<b>x</b>` in a shared reply is still text.
+             */}
+            <div className="shared-body">
+              <Markdown source={m.content} />
+            </div>
           </article>
         ))}
       </div>

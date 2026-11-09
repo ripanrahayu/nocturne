@@ -294,6 +294,23 @@ export async function deleteShare(session: Session, token: string): Promise<void
  * exactly one row by primary key. There is no listing endpoint to abuse: without
  * a token there is nothing to fetch.
  */
+/**
+ * Read a shared chat without a session.
+ *
+ * This is the only call in the app that runs unauthenticated, and it goes
+ * through an RPC that takes the token as a required argument.
+ *
+ * It used to be a plain select filtered by token, which looked equivalent and
+ * was not: the filter was a query the client chose to write, and the table's
+ * policy was USING (true), so anyone could drop the filter and list every share
+ * on the instance. The policy is now gone and the read happens inside a
+ * SECURITY DEFINER function, so there is no shape of request that returns a row
+ * the caller did not already have a token for.
+ *
+ * The token shape is checked here as well as in SQL. Not for safety — the
+ * database is the gate — but so a malformed link fails instantly instead of
+ * spending a round trip to be told nothing.
+ */
 export async function fetchShared(token: string): Promise<{
   title: string;
   payload: any;
@@ -301,15 +318,21 @@ export async function fetchShared(token: string): Promise<{
 } | null> {
   if (!isConfigured() || !/^[0-9a-f]{64}$/.test(token)) return null;
 
-  const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/shared_chats?select=title,payload,created_at&token=eq.${token}`,
-    {
-      headers: {
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-      },
+  /*
+   * Not `rest()`. That helper refreshes a session before every call, and by
+   * design there is no session here: the recipient of a link may not have an
+   * account, and asking one to exist would make sharing useless. The anon role
+   * is exactly who this call is for.
+   */
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_shared_chat`, {
+    method: "POST",
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      "Content-Type": "application/json",
     },
-  );
+    body: JSON.stringify({ p_token: token }),
+  });
   if (!res.ok) return null;
   const rows = (await res.json()) as { title: string; payload: any; created_at: string }[];
   return rows?.[0] ?? null;

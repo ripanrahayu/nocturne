@@ -6,6 +6,15 @@ import { useDictation } from "../lib/dictation";
 import { t } from "../lib/i18n";
 import { IconMic, IconPaperclip, IconSend, IconSlash, IconStop, IconX } from "./Icons";
 
+/**
+ * How few requests remain before the hourly budget is worth mentioning.
+ *
+ * The proxy allows 60 an hour. A counter that is always visible becomes
+ * wallpaper and stops being read; one that appears at 10 is late enough to be a
+ * real signal and early enough to change what you do next.
+ */
+const LOW_RATE = 10;
+
 interface Props {
   onSend: (text: string, attachments: Attachment[]) => void;
   onStop: () => void;
@@ -34,6 +43,15 @@ interface Props {
    * the phone talks back leaves the listening strip on screen indefinitely.
    */
   muteDictation?: number;
+  /**
+   * Remaining requests in the proxy's hourly budget, when it reports one.
+   *
+   * Null for a personal API key: there is no budget of ours to count when the
+   * request is going to somebody else's account. Shown only once the number
+   * matters — a permanent "60 left" is noise, and noise is what makes a real
+   * warning invisible.
+   */
+  rateLeft?: { remaining: number; limit: number; resetAt: number | null } | null;
   /**
    * Bumped when something outside the composer filled the draft (a suggestion
    * card, a saved preset). Filling the box and stopping there left people
@@ -69,6 +87,7 @@ export function Composer({
   onOpenLibrary,
   dictationLang = "id-ID",
   muteDictation = 0,
+  rateLeft = null,
   model,
   onOpenModel,
   modelLabel,
@@ -365,6 +384,27 @@ export function Composer({
             * also leaves room to move the microphone to the right, where a
             * thumb looking for Send already is.
             */}
+          {/*
+            * The shared budget, shown only when it is running low.
+            *
+            * Before this, the limit was invisible until it refused you, and the
+            * refusal arrived mid-sentence with no warning. Ten is late enough
+            * to be a real signal and early enough to change what you do next.
+            */}
+          {rateLeft && rateLeft.remaining <= LOW_RATE && (
+            <span
+              className="composer-hint"
+              style={{ color: rateLeft.remaining <= 3 ? "var(--ember)" : undefined }}
+              title={
+                rateLeft.resetAt
+                  ? `Resets ${new Date(rateLeft.resetAt).toLocaleTimeString()}`
+                  : undefined
+              }
+            >
+              {rateLeft.remaining} of {rateLeft.limit} left this hour
+            </span>
+          )}
+
           {nearLimit && (
             <span className="composer-hint" style={{ color: "var(--ember)" }}>
               {t("composer.longInput")}

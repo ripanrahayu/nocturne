@@ -53,13 +53,38 @@ function rateLimit(userId) {
   const entry = hits.get(userId);
   if (!entry || now - entry.start > RATE_WINDOW_MS) {
     hits.set(userId, { start: now, count: 1 });
-    return { ok: true, remaining: RATE_LIMIT - 1 };
+    return { ok: true, remaining: RATE_LIMIT - 1, reset: now + RATE_WINDOW_MS };
   }
   if (entry.count >= RATE_LIMIT) {
-    return { ok: false, retryAfter: Math.ceil((entry.start + RATE_WINDOW_MS - now) / 1000) };
+    const reset = entry.start + RATE_WINDOW_MS;
+    return {
+      ok: false,
+      retryAfter: Math.ceil((reset - now) / 1000),
+      remaining: 0,
+      reset,
+    };
   }
   entry.count += 1;
-  return { ok: true, remaining: RATE_LIMIT - entry.count };
+  return { ok: true, remaining: RATE_LIMIT - entry.count, reset: entry.start + RATE_WINDOW_MS };
+}
+
+/**
+ * Publish the budget on every response, not just the refusal.
+ *
+ * The limit used to be invisible until you hit it, and the copy that greeted you
+ * was wrong: the server said "Try again in 56 minutes" while the app said "wait
+ * a few seconds". Both were describing the same event and one of them was
+ * guessing. Sending the numbers lets the composer show the real remaining count
+ * and the real wait, and it means the UI never has to invent either.
+ *
+ * `X-RateLimit-Reset` is epoch seconds — the convention every client library
+ * already parses — while the human-facing `retry-after` on a 429 stays in
+ * seconds, which is what that header means.
+ */
+function setRateHeaders(res, limit) {
+  res.setHeader("x-ratelimit-limit", String(RATE_LIMIT));
+  res.setHeader("x-ratelimit-remaining", String(limit.remaining ?? 0));
+  if (limit.reset) res.setHeader("x-ratelimit-reset", String(Math.floor(limit.reset / 1000)));
 }
 
 /** Ask Supabase who this token belongs to. Never trust a client-claimed id. */
@@ -301,19 +326,41 @@ export default async function handler(req, res) {
   const startedAt = Date.now();
   const actor = { user_id: user.id, email: user.email ?? null };
 
-  const limit = rateLimit(user.id);
-  if (!limit.ok) {
-    res.setHeader("retry-after", String(limit.retryAfter));
-    return json(res, 429, {
-      error: `Too many requests. Try again in ${Math.ceil(limit.retryAfter / 60)} minutes.`,
-    });
-  }
-
+  /*
+   * The body is read before the rate check so a refusal can record which model
+   * was asked for. Reading it is cheap and it cannot itself be refused — an
+   * unparseable body is a 400 either way.
+   */
   let body;
   try {
     body = await readBody(req);
   } catch {
     return json(res, 400, { error: "Invalid JSON body." });
+  }
+
+  const limit = rateLimit(user.id);
+  /*
+   * Set before the branch, so a refusal carries the budget too. A 429 that
+   * omits `x-ratelimit-remaining` leaves the client to guess whether it is at 0
+   * of 60 or 59 of 60.
+   */
+  setRateHeaders(res, limit);
+  if (!limit.ok) {
+    res.setHeader("retry-after", String(limit.retryAfter));
+    /*
+     * A refused request is still an event worth recording: it is the evidence
+     * that someone (or something) is hammering the instance, and it used to
+     * leave no trace at all. Tokens are 0 because nothing was sent upstream.
+     */
+    await logUsage({
+      ...actor,
+      model: typeof body?.model === "string" ? body.model : null,
+      status: 429,
+      duration_ms: Date.now() - startedAt,
+    });
+    return json(res, 429, {
+      error: `Rate limit reached: ${RATE_LIMIT} requests per hour. Try again in ${Math.ceil(limit.retryAfter / 60)} minute${limit.retryAfter > 60 ? "s" : ""}.`,
+    });
   }
 
   // Cap what a single request can cost, whatever the client asked for.

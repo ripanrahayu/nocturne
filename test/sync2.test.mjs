@@ -37,7 +37,9 @@ const { ok, wait, text } = t;
 await wait(300);
 
 // No session yet — sign in through the modal.
-t.click(document.querySelector(".sync-pill"));
+/* The account control lives in the sidebar foot; `.sync-pill` was removed
+ * from the topbar in the v23 bar cleanup. */
+t.click(document.querySelector(".account-btn"));
 await wait(200);
 t.setInput(document.querySelector('.modal input[type="email"]'), "kovak@test.dev");
 t.setInput(document.querySelector('.modal input[type="password"]'), "rahasia123");

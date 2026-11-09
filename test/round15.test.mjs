@@ -291,6 +291,8 @@ const src = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 
   const st = t.store();
   const conv = st.conversations.find((c) => c.id === st.currentId);
+  console.log("DEBUG currentId=",st.currentId,"convs=",JSON.stringify(st.conversations.map(c=>({id:c.id,n:Object.keys(c.messages).length}))));
+  console.log("DEBUG msgs=",JSON.stringify(Object.values(conv.messages).map(m=>[m.role,m.content])));
   const users = Object.values(conv.messages).filter((m) => m.role === "user");
   ok("editing makes a second user message", users.length === 2, "users=" + users.length);
   ok("the edited text is the one stored", users.some((u) => u.content === "asli diubah"));

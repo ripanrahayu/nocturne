@@ -19,6 +19,15 @@ interface Props {
   onGoogle: () => void;
   /** false when Supabase has no Google client configured */
   googleReady?: boolean;
+  /**
+   * false when Supabase reports signup_disabled.
+   *
+   * Distinct from `privateMode`, which is this app choosing to close the door.
+   * This is the auth server refusing: the form would fill in correctly and then
+   * come back with "Signups not allowed for this instance", which reads as a
+   * broken app rather than a setting someone turned off.
+   */
+  signupReady?: boolean;
   onLocal: () => void;
   onClearError: () => void;
   /**
@@ -42,6 +51,7 @@ export function LoginScreen({
   onSignUp,
   onGoogle,
   googleReady = false,
+  signupReady = true,
   onLocal,
   privateMode,
   onClearError,
@@ -70,6 +80,15 @@ export function LoginScreen({
      */
     if (mode === "signup" && privateMode) {
       return setNotice("This build is invite-only. Ask the owner for an account.");
+    }
+    /*
+     * The switch is hidden when signup is closed, but a stale tab could still
+     * be sitting in signup mode from before the setting changed. Fail with a
+     * sentence that names the real cause instead of forwarding the request to
+     * collect Supabase's "Signups not allowed for this instance".
+     */
+    if (mode === "signup" && !signupReady) {
+      return setNotice("Sign-ups are closed. Ask the owner to create an account for you.");
     }
 
     setWorking(true);
@@ -180,7 +199,12 @@ export function LoginScreen({
           </>
         )}
 
-        {!privateMode && (
+        {/*
+          * Both doors can be shut, for different reasons: this build may be
+          * invite-only, or the auth server may refuse signups outright. Either
+          * way the switch is a dead end, so it is not shown.
+          */}
+        {!privateMode && signupReady && (
           <p className="login-switch">
             {mode === "signin" ? "No account yet?" : "Already have one?"}{" "}
             <button

@@ -2654,3 +2654,28 @@ body {
   font-size: 12px;
   color: var(--ink-500);
 }
+
+/*
+ * Markdown images in a reply.
+ *
+ * Bounded rather than natural size: a reply is untrusted input, and a 4000px
+ * screenshot would otherwise push the rest of the conversation off screen with
+ * no way back except scrolling past it. `height:auto` keeps the aspect ratio
+ * when the width is clamped.
+ *
+ * `object-fit: contain` on a max-height matters for tall images — a long
+ * diagram scaled to fit the width alone would still run the full length of the
+ * thread.
+ */
+.md-img {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  height: auto;
+  width: auto;
+  object-fit: contain;
+  margin: 10px 0;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg-200, transparent);
+}

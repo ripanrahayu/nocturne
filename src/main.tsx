@@ -22,19 +22,34 @@ initLang();
 initFontSize();
 
 /*
- * A shared link is a real route: /#/s/<token>. Hash routing rather than a path
- * because the app is static-hosted — a path would 404 on reload unless the host
- * is told to rewrite, and a link that breaks on refresh is not a link worth
- * sharing.
+ * A shared link is a real route. Two shapes are accepted:
+ *
+ *   /#/s/<token>   the canonical one, and the only one that can be built
+ *                  without host cooperation — a static host serves index.html
+ *                  for it, so a reload cannot 404.
+ *   /s/<token>     what people type, and what a chat app that shortens links
+ *                  tends to produce. Vercel rewrites it (see vercel.json), and
+ *                  it is read here so the same page renders either way.
+ *
+ * The path form used to be a trap: it returned 200 and then rendered the login
+ * screen, so a working link looked broken. Reading it costs one line.
  *
  * The recipient gets the read-only page and nothing else. No session is created,
  * no chat list is loaded, and the app's own gate never runs.
  */
-const shareMatch = /^#\/s\/([0-9a-f]{64})$/.exec(window.location.hash);
+const TOKEN_RE = /^[0-9a-f]{64}$/;
+function sharedToken(): string | null {
+  const hash = /^#\/s\/([0-9a-f]{64})$/.exec(window.location.hash);
+  if (hash) return hash[1];
+  const path = /^\/s\/([0-9a-f]{64})\/?$/.exec(window.location.pathname);
+  return path ? path[1] : null;
+}
+
+const shareMatch = sharedToken();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {shareMatch ? <SharedView token={shareMatch[1]} /> : <App />}
+    {shareMatch ? <SharedView token={shareMatch} /> : <App />}
   </StrictMode>,
 );
 

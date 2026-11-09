@@ -97,6 +97,29 @@ export async function boot({ respond, storage, route, hash, login, session, narr
       const handled = await route(href, init, parsed);
       if (handled) return handled;
     }
+    /*
+     * Answer the auth settings probe locally.
+     *
+     * The app reads `/auth/v1/settings` once at startup to learn whether Google
+     * sign-in and sign-up are available. Letting it reach the real Supabase
+     * project made every boot depend on a live network round trip: tests got
+     * slower, and ones with a fixed `wait(500)` started failing because the
+     * settings response landed after the assertion. A test suite that needs
+     * internet to pass is a test suite that fails in a tunnel.
+     *
+     * The body is the real shape, and a test that cares can override it through
+     * `route` above, which runs first.
+     */
+    if (href.includes("/auth/v1/settings")) {
+      return new Response(
+        JSON.stringify({
+          external: { email: true, google: false },
+          disable_signup: false,
+          mailer_autoconfirm: true,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
     // Anything not aimed at the fake model endpoint goes to the real network.
     if (!href.includes("anthropic.com") && !href.includes("openai.com") && !href.includes("localhost:11434")) {
       return realFetch(url, init);

@@ -13,10 +13,23 @@ await wait(200);
 
 /* ---------- the app must work with sync unconfigured-or-unused ---------- */
 ok("app mounted", !!document.querySelector(".app"));
-ok("sync pill shows local/sign-in state", !!document.querySelector(".sync-pill"), text().slice(0, 80));
+ok(
+  "the account button shows local/sign-in state",
+  !!document.querySelector(".account-btn"),
+  text().slice(0, 80),
+);
 
 /* ---------- open account modal ---------- */
-click(document.querySelector(".sync-pill"));
+/*
+ * The account control is `.account-btn` in the sidebar foot.
+ *
+ * It used to be `.sync-pill` in the topbar; that pill was removed during the
+ * v23 bar cleanup (see round12: "the sync pill left the bar") and this test was
+ * never updated. Both this file and sync2 threw "Cannot read properties of
+ * null" on the old selector — they had been failing since that change, which is
+ * why neither appears in the suite totals.
+ */
+click(document.querySelector(".account-btn"));
 await wait(200);
 ok("account modal opened", text().includes("Sign in"), text().slice(0, 120));
 

@@ -46,11 +46,44 @@ export function extractCodeBlocks(md: string): CodeBlock[] {
   return blocks;
 }
 
+/**
+ * Schemes a chat reply is allowed to turn into a clickable link.
+ *
+ * Model output is untrusted: it can contain anything a prompt tells it to emit,
+ * and that includes links. React does not run `javascript:` in an href on its
+ * own — it warns and swallows it — so the visible bug was milder than the risk:
+ * `[x](javascript:alert(1))` rendered as an anchor that opened a blank tab and
+ * did nothing. "Does nothing" is still wrong to show as a link, and the same
+ * hole with `data:` or a crafted `vbscript:` is a worse idea on a browser that
+ * has not been patched. Anything not on this list renders as plain text.
+ *
+ * Relative links are refused too. A reply is not written against this app's
+ * routes, so `/settings` in an answer is a coincidence, not a destination.
+ */
+const SAFE_SCHEME = /^(https?:|mailto:)/i;
+
+function safeHref(raw: string): string | null {
+  const href = raw.trim();
+  /*
+   * Control characters are stripped by the HTML parser but not by this check,
+   * which is how `java\nscript:` slips past a naive prefix test. Compare with
+   * them removed so the two agree.
+   */
+  const probe = href.replace(/[\u0000-\u0020\u007f]/g, "");
+  if (!SAFE_SCHEME.test(probe)) return null;
+  /*
+   * A scheme-relative `//evil.com` has no scheme to check and would inherit
+   * https from the page. Refuse it rather than reason about it.
+   */
+  if (probe.startsWith("//")) return null;
+  return href;
+}
+
 function inline(text: string, keyPrefix: string): ReactNode[] {
   const nodes: ReactNode[] = [];
   // Order matters: code first so its contents aren't re-parsed.
   const pattern =
-    /(`[^`]+`)|(\*\*[^*]+\*\*)|(__[^_]+__)|(\*[^*\n]+\*)|(_[^_\n]+_)|(\[[^\]]+\]\([^)]+\))|(~~[^~]+~~)/g;
+    /(!\[[^\]]*\]\([^)]+\))|(`[^`]+`)|(\*\*[^*]+\*\*)|(__[^_]+__)|(\*[^*\n]+\*)|(_[^_\n]+_)|(\[[^\]]+\]\([^)]+\))|(~~[^~]+~~)/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let i = 0;
@@ -60,7 +93,38 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
     const token = m[0];
     const key = `${keyPrefix}-i${i++}`;
 
-    if (token.startsWith("`")) {
+    if (token.startsWith("![")) {
+      /*
+       * An image. This used to fall through to the link branch, so
+       * `![alt](url)` printed a literal "!" followed by a link — the text and
+       * the destination, and never the picture.
+       *
+       * Only http(s) sources: the same safeHref rule as links. `data:` images
+       * are the obvious temptation and are exactly what a reply should not be
+       * able to make the page load.
+       */
+      const imgMatch = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(token);
+      const src = imgMatch ? safeHref(imgMatch[2]) : null;
+      if (imgMatch && src) {
+        nodes.push(
+          <img
+            key={key}
+            className="md-img"
+            src={src}
+            alt={imgMatch[1]}
+            loading="lazy"
+            /*
+             * No referrer: the image is fetched from a third party, and the
+             * app's URL should not travel with it.
+             */
+            referrerPolicy="no-referrer"
+          />,
+        );
+      } else {
+        /* Not a valid image: show the text rather than an empty broken box. */
+        nodes.push(token);
+      }
+    } else if (token.startsWith("`")) {
       nodes.push(
         <code key={key} className="inline-code">
           {token.slice(1, -1)}
@@ -72,12 +136,19 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
       nodes.push(<del key={key}>{inline(token.slice(2, -2), key)}</del>);
     } else if (token.startsWith("[")) {
       const linkMatch = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
-      if (linkMatch) {
+      const href = linkMatch ? safeHref(linkMatch[2]) : null;
+      if (linkMatch && href) {
         nodes.push(
-          <a key={key} href={linkMatch[2]} target="_blank" rel="noreferrer noopener">
+          <a key={key} href={href} target="_blank" rel="noreferrer noopener">
             {linkMatch[1]}
           </a>,
         );
+      } else if (linkMatch) {
+        /*
+         * A refused scheme renders as its label, not as a dead anchor. The
+         * words are still readable; nothing is clickable.
+         */
+        nodes.push(<span key={key}>{linkMatch[1]}</span>);
       } else nodes.push(token);
     } else {
       nodes.push(<em key={key}>{inline(token.slice(1, -1), key)}</em>);

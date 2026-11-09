@@ -180,16 +180,66 @@ export async function ensureFresh(session: Session): Promise<Session> {
  * first lets the screen say what is true instead.
  */
 export async function googleEnabled(): Promise<boolean> {
-  try {
-    const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
-      headers: { apikey: SUPABASE_ANON_KEY },
-    });
-    if (!res.ok) return false;
-    const json = await res.json();
-    return json?.external?.google === true;
-  } catch {
-    return false;
-  }
+  const settings = await authSettings();
+  return settings?.external?.google === true;
+}
+
+/**
+ * Whether the auth server is accepting new accounts at all.
+ *
+ * Signup can be closed in the Supabase dashboard, and this instance had it
+ * closed after a probe found it open. The login screen kept offering "Create
+ * one" regardless, so the form filled in fine and then failed with Supabase's
+ * own copy: "Signups not allowed for this instance". That reads like a bug in
+ * the app rather than a setting, and the fix is to not offer a door that is
+ * nailed shut.
+ *
+ * Defaults to `true` — "assume open" — when the settings cannot be read. A
+ * self-hoster whose network hiccups should still see the sign-up form they
+ * expect; only an explicit `disable_signup: true` hides it.
+ */
+export async function signupEnabled(): Promise<boolean> {
+  const settings = await authSettings();
+  if (!settings) return true;
+  return settings.disable_signup !== true;
+}
+
+/**
+ * The public half of `/auth/v1/settings`.
+ *
+ * Read with the anon key and no session: this endpoint is meant to be public,
+ * and it is what lets the login screen describe itself honestly instead of
+ * offering buttons that cannot work.
+ *
+ * Cached for the lifetime of the page. The login screen asks about Google and
+ * about sign-up on the same mount, and the answer cannot change while the page
+ * is open — two identical requests to describe one static setting is one more
+ * than necessary, and on a slow phone the second one is visible as a button
+ * that appears late.
+ */
+let settingsPromise: Promise<{
+  external?: Record<string, boolean>;
+  disable_signup?: boolean;
+  mailer_autoconfirm?: boolean;
+} | null> | null = null;
+
+function authSettings(): Promise<{
+  external?: Record<string, boolean>;
+  disable_signup?: boolean;
+  mailer_autoconfirm?: boolean;
+} | null> {
+  settingsPromise ??= (async () => {
+    try {
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+        headers: { apikey: SUPABASE_ANON_KEY },
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  })();
+  return settingsPromise;
 }
 
 export function googleUrl(redirectTo: string): string {

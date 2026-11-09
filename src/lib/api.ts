@@ -10,6 +10,14 @@ export interface StreamHandlers {
   onUsage: (usage: Usage) => void;
   onDone: (stopReason?: string) => void;
   onError: (message: string) => void;
+  /**
+   * How much of the hourly budget is left, when the provider reports it.
+   *
+   * Only the River proxy sends these, because only the River proxy has a budget
+   * to report: a user's own provider key is limited by the provider, which says
+   * so in its own way. Optional so every other path is unchanged.
+   */
+  onRateLimit?: (info: { remaining: number; limit: number; resetAt: number | null }) => void;
 }
 
 export interface ChatRequest {
@@ -106,6 +114,29 @@ function explainStatus(status: number, statusText: string): string {
   if (known[status]) return known[status];
   if (status >= 500) return `The provider failed (${status} ${statusText}). Try again in a moment.`;
   return `The provider refused the request (${status} ${statusText}).`;
+}
+
+/**
+ * Read the budget headers the proxy sends on every response.
+ *
+ * Absent headers are the normal case — a user's own key comes from a provider
+ * that never sends them — so a missing value is "nothing to say", not zero. That
+ * distinction matters: treating absent as 0 would show "0 of 60 left" to someone
+ * on their own OpenAI key.
+ */
+function reportRateLimit(res: Response, h: StreamHandlers): void {
+  if (!h.onRateLimit) return;
+  const raw = res.headers.get("x-ratelimit-remaining");
+  if (raw === null) return;
+  const remaining = Number(raw);
+  if (!Number.isFinite(remaining)) return;
+  const limit = Number(res.headers.get("x-ratelimit-limit") ?? 0) || 0;
+  const resetSeconds = Number(res.headers.get("x-ratelimit-reset") ?? 0);
+  h.onRateLimit({
+    remaining,
+    limit,
+    resetAt: Number.isFinite(resetSeconds) && resetSeconds > 0 ? resetSeconds * 1000 : null,
+  });
 }
 
 async function readError(res: Response): Promise<string> {
@@ -264,9 +295,35 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
   }
 
   if (!res.ok) {
+    /*
+     * A 429 from the proxy carries the real wait in `retry-after`. The generic
+     * copy used to say "wait a few seconds" while the server was saying "56
+     * minutes", and the person reading it had no way to know which was true.
+     * Report the server's number and keep the budget visible while doing it.
+     */
+    reportRateLimit(res, h);
+    if (res.status === 429) {
+      const seconds = Number(res.headers.get("retry-after") || 0);
+      const wait =
+        seconds > 0
+          ? seconds < 90
+            ? `Try again in ${seconds} seconds.`
+            : `Try again in about ${Math.ceil(seconds / 60)} minutes.`
+          : "Try again later.";
+      /*
+       * The body's own wording is more specific when it exists (the proxy names
+       * the hourly limit), so prefer it and use the header only to fill the gap.
+       */
+      const detail = await readError(res);
+      h.onError(detail || wait);
+      return;
+    }
     h.onError(await readError(res));
     return;
   }
+
+  /* Success carries the budget too, so the counter can tick down as you chat. */
+  reportRateLimit(res, h);
 
   // Non-streaming path
   if (!req.settings.streaming) {

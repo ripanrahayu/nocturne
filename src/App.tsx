@@ -214,6 +214,15 @@ export default function App() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedToBottom = useRef(true);
   const [streamId, setStreamId] = useState<string | null>(null);
+  /*
+   * The shared balance's hourly budget, as last reported by the proxy. Null
+   * until a River call has happened, so nothing is shown for a personal key.
+   */
+  const [rateLeft, setRateLeft] = useState<{
+    remaining: number;
+    limit: number;
+    resetAt: number | null;
+  } | null>(null);
 
   const showToast = useCallback((text: string) => {
     setToast(text);
@@ -439,6 +448,16 @@ export default function App() {
           },
           onDone: (stopReason) => store.updateMessage(convId, assistantId, { stopReason }),
           onError: (message) => store.updateMessage(convId, assistantId, { error: message, content: "" }),
+          /*
+           * The hourly budget, straight from the proxy.
+           *
+           * Only River sends these, so the counter appears for the shared
+           * balance and stays hidden for a personal key — which is the honest
+           * behaviour: there is no budget of ours to count when the request is
+           * going to someone else's account.
+           */
+          onRateLimit: (info) =>
+            setRateLeft({ remaining: info.remaining, limit: info.limit, resetAt: info.resetAt }),
           // Checked after the stream ends: a garbled reply is not a reply, and
           // keeping it as one wastes the next person's read.
           onGarbled: () => store.updateMessage(convId, assistantId, { error: GARBLED, content: "" }),
@@ -951,6 +970,7 @@ export default function App() {
         onSignUp={syncApi.signUp}
         onGoogle={syncApi.signInWithGoogle}
         googleReady={syncApi.googleAvailable}
+        signupReady={syncApi.signupAvailable}
         privateMode
         onLocal={() => {}}
         onClearError={syncApi.clearError}
@@ -974,6 +994,7 @@ export default function App() {
         onSignUp={syncApi.signUp}
         onGoogle={syncApi.signInWithGoogle}
         googleReady={syncApi.googleAvailable}
+        signupReady={syncApi.signupAvailable}
         onLocal={() => {
           try {
             window.localStorage.setItem("nocturne.localmode.v1", "1");
@@ -1302,6 +1323,7 @@ export default function App() {
           dictationLang={SPEECH_TAG[lang]}
           muteDictation={speakTick}
           onOpenLibrary={() => setLibraryOpen(true)}
+          rateLeft={rateLeft}
         />
       </main>
       {/*

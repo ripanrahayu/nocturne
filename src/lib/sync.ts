@@ -124,11 +124,21 @@ export function useSync({
   // hiding one that could.
   const [googleAvailable, setGoogleAvailable] = useState(false);
 
+  /*
+   * Whether the auth server accepts new accounts. Default true — the form is
+   * the expected state — and only an explicit disable_signup hides it. See
+   * signupEnabled() for why the default leans this way.
+   */
+  const [signupAvailable, setSignupAvailable] = useState(true);
+
   useEffect(() => {
     if (!sb.isConfigured()) return;
     let live = true;
     void sb.googleEnabled().then((yes) => {
       if (live) setGoogleAvailable(yes);
+    });
+    void sb.signupEnabled().then((yes) => {
+      if (live) setSignupAvailable(yes);
     });
     return () => {
       live = false;
@@ -306,6 +316,7 @@ export function useSync({
     signUp,
     signInWithGoogle,
     googleAvailable,
+    signupAvailable,
     logout,
     runSync,
     clearError: () => setError(null),

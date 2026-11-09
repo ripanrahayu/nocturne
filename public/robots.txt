@@ -1,0 +1,21 @@
+# Nocturne — robots.txt
+#
+# This is a private, invite-only instance. Nothing here should be indexed, and
+# the reason is not secrecy for its own sake: share links are unguessable tokens
+# that are meant to be handed to specific people. A crawler that followed one
+# would republish a private conversation on the open web, and the person who
+# created the link would never know.
+#
+# Disallow is a request, not a control — a crawler is free to ignore it. The real
+# protections are that the share index is not listable (see
+# supabase/share-token-scoped.sql) and that nothing links to a token except the
+# person holding it.
+
+User-agent: *
+Disallow: /
+
+# The API is a spending endpoint, not content.
+Disallow: /api/
+
+# Belt and braces on the share path: /s/<token> and /#/s/<token>.
+Disallow: /s/
