@@ -1,4 +1,14 @@
 import type { EffortLevel } from "./providers";
+/**
+ * Re-exported rather than declared here.
+ *
+ * The list of providers and the type describing them belong in one file, or the
+ * two drift: adding a provider to the table without widening the union is a bug
+ * the compiler would stop catching. `transcribe.ts` owns both, and this file
+ * imports the type the same way it already imports `EffortLevel`.
+ */
+import type { TranscriptionProviderId } from "./transcribe";
+export type { TranscriptionProviderId };
 export type Role = "user" | "assistant";
 
 export interface Attachment {
@@ -76,6 +86,30 @@ export interface PromptPreset {
 
 export type ProviderId = "anthropic" | "openai" | "deepseek" | "river" | "ollama" | "custom";
 
+/**
+ * Speech-to-text configuration, separate from the chat provider.
+ *
+ * The shapes differ enough that sharing one record was not possible: a chat
+ * provider has a protocol and a model list used by the picker, while this has a
+ * single model choice and its own key. The key lives here, in the same
+ * localStorage blob as the chat keys, and is only ever sent to the provider.
+ */
+export interface TranscriptionSettings {
+  enabled: boolean;
+  provider: TranscriptionProviderId;
+  /** Model id, e.g. "whisper-large-v3-turbo". Blank means the provider default. */
+  model: string;
+  /**
+   * ISO-639-1 language of what is being dictated, e.g. "id".
+   *
+   * Sent to the provider because Whisper is measurably more accurate and faster
+   * when it is told the language rather than guessing. Blank lets it guess,
+   * which is right for someone who dictates in more than one language.
+   */
+  language: string;
+  apiKey: string;
+}
+
 export interface ProviderConfig {
   id: ProviderId;
   label: string;
@@ -95,6 +129,14 @@ export interface ProviderConfig {
 export interface Settings {
   providerId: ProviderId;
   keys: Partial<Record<ProviderId, string>>;
+  /**
+   * Speech-to-text settings, kept apart from the chat provider on purpose.
+   *
+   * Optional so that settings written before dictation existed stay valid:
+   * every reader falls back to the Groq default when this is absent, and no
+   * migration has to run over localStorage to add it.
+   */
+  transcription?: TranscriptionSettings;
   customBaseUrl: string;
   customModel: string;
   systemPrompt: string;

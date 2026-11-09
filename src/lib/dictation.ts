@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Settings } from "./types";
+import { startRecording, transcribe, transcriptionReady, transcriptionSettings, type Recording } from "./transcribe";
 
 /**
  * Dictation through the browser's own speech recognition.
@@ -55,6 +57,16 @@ export interface Dictation {
   error: string | null;
   /** A short line describing what the engine is doing, shown while listening. */
   status: string;
+  /**
+   * Which engine the next session will use.
+   *
+   * "browser" is the platform recogniser, "server" is record-and-upload through
+   * the user's own key. The button reads differently for each because the
+   * trade-offs differ: the browser one is free and instant but needs to stay
+   * online with Google or Apple, while the server one costs money but works
+   * where the platform recogniser is missing or broken.
+   */
+  mode: "browser" | "server";
   start: () => void;
   stop: () => void;
   toggle: () => void;
@@ -63,13 +75,26 @@ export interface Dictation {
 /** No audible speech at all within this window ends the session with a message. */
 const SILENCE_MS = 8000;
 
-export function useDictation(onText: (text: string) => void, lang = "id-ID"): Dictation {
+export function useDictation(
+  onText: (text: string) => void,
+  lang = "id-ID",
+  /**
+   * Where the recording path reads its key and model from.
+   *
+   * Optional, and absent in the tests that predate dictation-by-upload: with no
+   * settings the hook behaves exactly as it did before, which keeps every
+   * existing caller and test valid.
+   */
+  settings?: Settings | null,
+): Dictation {
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
 
   const rec = useRef<SpeechRecognitionLike | null>(null);
+  /* The live recording, when the current session is the upload path. */
+  const recording = useRef<Recording | null>(null);
   const wantListening = useRef(false);
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
@@ -116,6 +141,17 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
 
   const supported =
     typeof window !== "undefined" && getRecognition() !== null && window.isSecureContext;
+
+  /*
+   * The upload path is the fallback, not the default.
+   *
+   * It is chosen only when the browser's own recogniser cannot run: it costs the
+   * user money per minute, so preferring it would quietly bill them for
+   * something the platform does for free. `transcriptionReady` already folds in
+   * "switched on", "has a key" and "this browser can record".
+   */
+  const serverReady = transcriptionReady(settings);
+  const mode: "browser" | "server" = supported || !serverReady ? "browser" : "server";
 
   const teardown = () => {
     clearSilence();
@@ -325,6 +361,66 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
     return r;
   }, [lang]);
 
+  /* ---------------------------------------------------------- upload path */
+
+  /** Begin recording audio for upload. Reports failure through state. */
+  const startServer = useCallback(async () => {
+    setError(null);
+    setInterim("");
+    setStatus("Meminta izin mikrofon…");
+    wantListening.current = true;
+    try {
+      recording.current = await startRecording();
+      /*
+       * The user may have pressed stop while the permission prompt was open.
+       * Carrying on would leave the microphone open with nothing left to close
+       * it, which on Android keeps the recording indicator lit.
+       */
+      if (!wantListening.current) {
+        recording.current.cancel();
+        recording.current = null;
+        return;
+      }
+      setListening(true);
+      setStatus("Merekam… tekan lagi untuk selesai");
+    } catch (err) {
+      wantListening.current = false;
+      setListening(false);
+      setStatus("");
+      setError((err as Error).message);
+    }
+  }, []);
+
+  /** Finish the recording, upload it, and hand the transcript to the composer. */
+  const stopServer = useCallback(async () => {
+    const active = recording.current;
+    recording.current = null;
+    wantListening.current = false;
+    setListening(false);
+    if (!active) {
+      setStatus("");
+      return;
+    }
+
+    setStatus("Mentranskripsi…");
+    try {
+      const audio = await active.stop();
+      const cfg = transcriptionSettings(settings);
+      const text = await transcribe({
+        audio,
+        provider: cfg.provider,
+        model: cfg.model,
+        apiKey: cfg.apiKey,
+        language: cfg.language || undefined,
+      });
+      onTextRef.current(text);
+      setStatus("");
+    } catch (err) {
+      setStatus("");
+      setError((err as Error).message);
+    }
+  }, [settings]);
+
   const stop = useCallback(() => {
     wantListening.current = false;
     clearSilence();
@@ -332,6 +428,14 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
     setStatus("");
     setListening(false);
     teardown();
+    /*
+     * A recording left running here would keep the microphone open after the
+     * button reads "stopped". Uploading is finished by `stopServer`, which the
+     * toggle calls in server mode; this path exists for the browser mode and for
+     * any stop pressed between the two.
+     */
+    recording.current?.cancel();
+    recording.current = null;
   }, []);
 
   const start = useCallback(() => {
@@ -383,7 +487,17 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
 
   const toggle = useCallback(() => {
     if (listening) {
-      stop();
+      if (mode === "server") void stopServer();
+      else stop();
+      return;
+    }
+    /*
+     * The upload path is checked first because it is only ever selected when the
+     * browser recogniser is missing: reaching here in "server" mode means asking
+     * for the recogniser again would fail exactly as it just did.
+     */
+    if (mode === "server") {
+      void startServer();
       return;
     }
     if (!getRecognition()) {
@@ -395,13 +509,15 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
       return;
     }
     start();
-  }, [listening, start, stop]);
+  }, [listening, start, stop, mode, startServer]);
 
   // Never leave the microphone open after the composer unmounts.
   useEffect(
     () => () => {
       wantListening.current = false;
       clearSilence();
+      recording.current?.cancel();
+      recording.current = null;
       try {
         rec.current?.abort();
       } catch {
@@ -411,5 +527,5 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
     [],
   );
 
-  return { supported, listening, interim, error, status, start, stop, toggle };
+  return { supported, listening, interim, error, status, mode, start, stop, toggle };
 }

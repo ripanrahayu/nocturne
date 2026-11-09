@@ -15,6 +15,12 @@ import {
 } from "../lib/voice";
 import type { ProviderId, Settings } from "../lib/types";
 import { PROVIDERS } from "../lib/providers";
+import {
+  TRANSCRIPTION_PROVIDERS,
+  recordingSupported,
+  transcriptionSettings,
+  type TranscriptionProviderId,
+} from "../lib/transcribe";
 import { listOllamaModels, listOpenAiModels } from "../lib/api";
 import { IconTrash, IconX } from "./Icons";
 import type { Memory } from "../lib/features";
@@ -51,6 +57,18 @@ export function SettingsModal({
   signedIn,
 }: Props) {
   const [memoryDraft, setMemoryDraft] = useState("");
+  /*
+   * Read once per render rather than stored in state: the settings prop is the
+   * single source of truth, and a copy in state is how a checkbox ends up
+   * disagreeing with what is saved.
+   */
+  const tr = transcriptionSettings(settings);
+  const tp = TRANSCRIPTION_PROVIDERS[tr.provider];
+  /*
+   * Asked once here so the hint can explain a missing feature rather than
+   * offering a switch that silently does nothing on this browser.
+   */
+  const recorderOk = recordingSupported();
   const [tab, setTab] = useState<Tab>("provider");
   const [fontSize, setFontSize] = useState<FontSize>(getFontSize());
   const [rate, setRate] = useState<SpeechRate>(getSpeechRate());
@@ -272,6 +290,120 @@ export function SettingsModal({
                     )}
                   </div>
                 </div>
+              )}
+            </>
+          )}
+
+          {tab === "provider" && (
+            <>
+              {/*
+                Speech to text lives beside the chat keys because that is where
+                someone looks for a key field, but it is a separate choice: the
+                model that writes a draft and the service that hears it have
+                nothing to do with each other. The key never leaves this device.
+              */}
+              <div className="field">
+                <label>Dictation (speech to text)</label>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={tr.enabled}
+                    onChange={(e) => onChange({ transcription: { ...tr, enabled: e.target.checked } })}
+                  />
+                  <span>Dictate by recording audio and transcribing it</span>
+                </label>
+                <div className="hint">
+                  {recorderOk
+                    ? "Used when this browser has no speech recogniser of its own. The recording goes straight to the provider below with your key — nothing passes through our server."
+                    : "This browser cannot record audio, so this cannot be used here. The microphone key on your keyboard still works."}
+                </div>
+              </div>
+
+              {tr.enabled && (
+                <>
+                  <div className="field">
+                    <label>Service</label>
+                    <select
+                      className="input"
+                      value={tr.provider}
+                      onChange={(e) => {
+                        const id = e.target.value as TranscriptionProviderId;
+                        /*
+                         * The model is reset with the provider: model ids are not
+                         * portable between them, and carrying "whisper-1" over to
+                         * Groq would produce a 404 that looks like a key problem.
+                         */
+                        onChange({
+                          transcription: {
+                            ...tr,
+                            provider: id,
+                            model: TRANSCRIPTION_PROVIDERS[id].models[0],
+                          },
+                        });
+                      }}
+                    >
+                      {(Object.keys(TRANSCRIPTION_PROVIDERS) as TranscriptionProviderId[]).map((id) => (
+                        <option key={id} value={id}>
+                          {TRANSCRIPTION_PROVIDERS[id].label}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="hint">{tp.note}</div>
+                  </div>
+
+                  <div className="field">
+                    <label>{tp.label} API key</label>
+                    <input
+                      className="input mono"
+                      type="password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder={tp.keyHint}
+                      value={tr.apiKey}
+                      onChange={(e) => onChange({ transcription: { ...tr, apiKey: e.target.value } })}
+                    />
+                    <div className="hint">
+                      Stored in this browser only. {tp.label} charges per minute of audio, about $0.04 an hour on
+                      the model below, so dictating costs almost nothing. Get a key at{" "}
+                      <a href={tp.keyUrl} target="_blank" rel="noreferrer noopener">
+                        {tp.keyUrl.replace("https://", "")}
+                      </a>
+                      .
+                    </div>
+                  </div>
+
+                  <div className="field">
+                    <label>Model</label>
+                    <select
+                      className="input"
+                      value={tr.model}
+                      onChange={(e) => onChange({ transcription: { ...tr, model: e.target.value } })}
+                    >
+                      {tp.models.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="field">
+                    <label>Language</label>
+                    <select
+                      className="input"
+                      value={tr.language}
+                      onChange={(e) => onChange({ transcription: { ...tr, language: e.target.value } })}
+                    >
+                      <option value="id">Indonesian</option>
+                      <option value="en">English</option>
+                      <option value="">Detect automatically</option>
+                    </select>
+                    <div className="hint">
+                      Telling the service the language is measurably faster and more accurate than letting it
+                      guess.
+                    </div>
+                  </div>
+                </>
               )}
             </>
           )}

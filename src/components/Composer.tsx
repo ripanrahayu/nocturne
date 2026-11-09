@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Attachment } from "../lib/types";
+import type { Attachment, Settings } from "../lib/types";
 import { estimateTokens, readFileAsAttachment } from "../lib/utils";
 import { supportsVision } from "../lib/providers";
 import { useDictation } from "../lib/dictation";
@@ -37,6 +37,15 @@ interface Props {
   onOpenLibrary: () => void;
   /** BCP-47 tag for dictation, following the interface language. */
   dictationLang?: string;
+  /**
+   * Settings, so dictation can fall back to recording and uploading.
+   *
+   * Passed whole rather than as a key: the microphone button has to answer
+   * "can this work at all", which depends on the switch, the key and the model
+   * together, and unwrapping that at every call site is how one of them gets
+   * forgotten.
+   */
+  settings?: Settings | null;
   /**
    * Changes whenever a reply starts being read aloud. Dictation and speech
    * share the platform audio path on Android, and leaving the mic live while
@@ -86,6 +95,7 @@ export function Composer({
   draft = "",
   onOpenLibrary,
   dictationLang = "id-ID",
+  settings = null,
   muteDictation = 0,
   rateLeft = null,
   model,
@@ -125,7 +135,7 @@ export function Composer({
      */
     const base = draftRef.current;
     setDraft((base ? base.replace(/\s*$/, " ") : "") + text + " ");
-  }, dictationLang);
+  }, dictationLang, settings);
 
   /*
    * Speaking over the microphone produces nothing usable: the recogniser hears
@@ -418,7 +428,9 @@ export function Composer({
                 ? t("composer.stopDictate")
                 : dictation.supported
                   ? t("composer.dictate")
-                  : t("composer.noDictation")
+                  : dictation.mode === "server"
+                    ? "Record and transcribe with your own key"
+                    : t("composer.noDictation")
             }
             aria-pressed={dictation.listening}
             onClick={dictation.toggle}

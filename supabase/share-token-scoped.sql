@@ -42,6 +42,7 @@ language sql
 security definer
 set search_path = public
 stable
+strict
 as $$
   select s.title, s.payload, s.created_at
   from public.shared_chats s

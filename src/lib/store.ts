@@ -32,6 +32,13 @@ export function uniqueTitle(
 export const DEFAULT_SETTINGS: Settings = {
   providerId: "anthropic",
   keys: {},
+  transcription: {
+    enabled: false,
+    provider: "groq",
+    model: "whisper-large-v3-turbo",
+    language: "id",
+    apiKey: "",
+  },
   customBaseUrl: "http://localhost:11434",
   customModel: "",
   systemPrompt: "",

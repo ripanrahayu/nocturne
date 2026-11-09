@@ -1321,6 +1321,7 @@ export default function App() {
           appendText={draft}
           model={model}
           dictationLang={SPEECH_TAG[lang]}
+          settings={settings}
           muteDictation={speakTick}
           onOpenLibrary={() => setLibraryOpen(true)}
           rateLeft={rateLeft}
