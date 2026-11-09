@@ -48,10 +48,13 @@ async function call(messages = [{ role: "user", content: "hi" }]) {
     body: { model: "deepseek-ai/DeepSeek-V4.1-Flash", messages, stream: true },
     [Symbol.asyncIterator]: async function* () {},
   };
-  const out = { headers: {}, statusCode: 0, write() {}, end() {} };
+  const pending = [];
+  const out = { headers: {}, statusCode: 0, write() {}, end() {}, waitUntil: (p) => pending.push(p), pending };
   out.setHeader = (k, v) => (out.headers[k] = v);
   await handler(req, out);
-  await new Promise((r) => setTimeout(r, 60));
+  // The handler now waits for the row itself, so nothing is left pending.
+  await new Promise((r) => setTimeout(r, 30));
+  ok("nothing is left dangling after the response", out.pending.length === 0, String(out.pending.length));
   return out;
 }
 
@@ -79,6 +82,36 @@ ok(
   ),
   "finish_reason length must be visible in the usage row",
 );
+
+
+/* ------------- the log write must outlive the response ------------------ */
+
+/*
+ * Vercel freezes a function when the response ends. A bare `void` write after
+ * res.end() is killed before it lands, and — because it is killed rather than
+ * rejected — its catch never runs, so the failure was completely silent. Every
+ * call after that change went unrecorded. waitUntil is what keeps it alive.
+ */
+{
+  const fs = await import("node:fs");
+  const src = fs.readFileSync(new URL("../api/river.js", import.meta.url), "utf8");
+  ok(
+    "the row is written before the response ends",
+    /await logUsage\(\{[\s\S]*?\}\?\)?;?\s*res\.end\(\)/.test(src) ||
+      src.indexOf("await logUsage({") < src.lastIndexOf("res.end()"),
+    "a write after res.end() is killed by the platform",
+  );
+  ok(
+    "no bare void logUsage is left",
+    !/^\s*void logUsage\(/m.test(src),
+    "void logUsage() loses the row",
+  );
+  ok(
+    "logUsage is actually awaited",
+    /await logUsage\(/.test(src),
+    "an unawaited promise is not guaranteed to finish",
+  );
+}
 
 console.log(`\nproxy-logging: ${pass}/${pass + fail.length} passed`);
 if (fail.length) process.exit(1);

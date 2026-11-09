@@ -347,7 +347,7 @@ export default async function handler(req, res) {
       /* River sent plain text; use it as-is */
     }
     res.setHeader("cache-control", "no-store");
-    void logUsage({
+    await logUsage({
       ...actor,
       model,
       status: upstream.status,
@@ -401,15 +401,22 @@ export default async function handler(req, res) {
     /* client hung up; the tokens were still spent, so still record them */
     status = 499;
   } finally {
-    res.end();
     const { input, output } = sniffer.totals();
     /*
-     * Fire and forget. Awaiting this would hold the response open for as long
-     * as Supabase takes, which the user feels as a stall after the last token.
-     * The instance stays warm long enough to finish the write in practice, and
-     * a lost row is better than a slow chat.
+     * Write the row BEFORE ending the response.
+     *
+     * The obvious version — res.end() then `void logUsage(...)` — never
+     * recorded anything: Vercel freezes the function once the response
+     * completes, so the write was killed in flight, and being killed rather
+     * than rejected it never ran its catch. The result was silence: no row, no
+     * error, and a week of calls with no evidence.
+     *
+     * Awaiting is safe. The browser has every token already; this adds one
+     * round trip to Supabase (~100ms) after the stream has finished, which is
+     * invisible next to a reply that took seconds to generate. A lost row is
+     * not worth a chat that cannot be audited.
      */
-    void logUsage({
+    await logUsage({
       ...actor,
       model,
       status,
@@ -425,5 +432,6 @@ export default async function handler(req, res) {
       foreign_chars: watch.cjk,
       request_chars: requestedChars,
     });
+    res.end();
   }
 }

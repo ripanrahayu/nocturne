@@ -129,10 +129,15 @@ const body = { model, messages: [{ role: "user", content: "hi" }], stream: true 
   const t0 = Date.now();
   await handler(mockReq({ body }), res);
   const elapsed = Date.now() - t0;
-  ok("stream finishes promptly despite slow logging", elapsed < 120, `${elapsed}ms`);
-  // Logging is fire-and-forget, so give the write a moment to land.
-  await new Promise((r) => setTimeout(r, 300));
-  ok("slow logging still records", logged.length === 1);
+  /*
+   * Logging used to be fire-and-forget so the stream could end first. On Vercel
+   * that killed the write mid-flight — the function is frozen when the response
+   * completes — so nothing was ever recorded and the failure was silent. The
+   * row is now written before res.end(), which costs the logging latency but is
+   * the only version that actually keeps a record.
+   */
+  ok("the response waits for the row", elapsed >= 100, `${elapsed}ms`);
+  ok("slow logging still records", logged.length === 1, String(logged.length));
 }
 
 {
