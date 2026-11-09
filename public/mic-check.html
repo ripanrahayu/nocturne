@@ -102,6 +102,57 @@ log("navigator.permissions: " + (navigator.permissions ? "ada" : "TIDAK ADA"));
 log("bahasa browser: " + navigator.language + " / " + (navigator.languages || []).join(","));
 log("UA: " + navigator.userAgent);
 
+/*
+ * The recording path, which is what the Groq fallback depends on.
+ *
+ * Reported here because the app cannot tell these two apart from the outside:
+ * if MediaRecorder is missing the upload path is silently never offered, and the
+ * only visible symptom is the same old browser-recogniser error. This page is
+ * the only place that can say which of the two is true.
+ */
+log("MediaRecorder: " + (window.MediaRecorder ? "ada" : "TIDAK ADA"), window.MediaRecorder ? "ok" : "bad");
+if (window.MediaRecorder) {
+  const types = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/mp4"];
+  const supported = types.filter((t) => {
+    try {
+      return window.MediaRecorder.isTypeSupported(t);
+    } catch {
+      return false;
+    }
+  });
+  log("MediaRecorder.isTypeSupported: " + (window.MediaRecorder.isTypeSupported ? "ada" : "TIDAK ADA"));
+  log("tipe rekaman yang didukung: " + (supported.length ? supported.join(", ") : "tidak ada yang diakui"), supported.length ? "ok" : "warn");
+}
+
+/*
+ * Ask for the microphone for real.
+ *
+ * `permissions.query` reports the stored decision, which says nothing about
+ * whether the host app will actually hand over a stream: Android WebView grants
+ * it only when the embedding application implements
+ * `WebChromeClient.onPermissionRequest`. Only calling getUserMedia answers that.
+ */
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  navigator.mediaDevices
+    .getUserMedia({ audio: true })
+    .then((stream) => {
+      const track = stream.getAudioTracks()[0];
+      log("getUserMedia BERHASIL: " + (track ? track.label || "(tanpa nama)" : "(tidak ada track)"), "ok");
+      stream.getTracks().forEach((t) => t.stop());
+      log("mikrofon dilepas lagi", "ok");
+    })
+    .catch((e) => {
+      log("getUserMedia GAGAL: " + e.name + " — " + e.message, "bad");
+      if (e.name === "NotAllowedError" || e.name === "SecurityError") {
+        log("  → ditolak tanpa prompt sama sekali: ciri khas WebView yang tidak", "bad");
+        log("    meneruskan izin mikrofon ke halaman. Transkripsi tidak bisa jalan", "bad");
+        log("    di sini, tetapi bisa di Chrome.", "bad");
+      }
+    });
+} else {
+  log("getUserMedia tidak ada, jadi mikrofon tidak bisa dibuka.", "bad");
+}
+
 if (navigator.permissions && navigator.permissions.query) {
   navigator.permissions.query({ name: "microphone" })
     .then((s) => {

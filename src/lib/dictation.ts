@@ -95,6 +95,15 @@ export function useDictation(
   const rec = useRef<SpeechRecognitionLike | null>(null);
   /* The live recording, when the current session is the upload path. */
   const recording = useRef<Recording | null>(null);
+  /*
+   * Set once the platform recogniser has proved it cannot record.
+   *
+   * A ref, not state, because `onend` reads it outside render while deciding
+   * whether to hand over to the upload path. The tick exists only to force the
+   * re-render that recomputes `mode`.
+   */
+  const browserDead = useRef(false);
+  const [, setBrowserDeadTick] = useState(0);
   const wantListening = useRef(false);
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
@@ -143,15 +152,19 @@ export function useDictation(
     typeof window !== "undefined" && getRecognition() !== null && window.isSecureContext;
 
   /*
-   * The upload path is the fallback, not the default.
+   * Which path the next press takes.
    *
-   * It is chosen only when the browser's own recogniser cannot run: it costs the
-   * user money per minute, so preferring it would quietly bill them for
-   * something the platform does for free. `transcriptionReady` already folds in
-   * "switched on", "has a key" and "this browser can record".
+   * `supported` alone is not enough to prefer the browser. On Android WebView
+   * `getRecognition()` returns a constructor that yields an object which aborts
+   * within 40 ms and never records anything — so it looked usable, the browser
+   * path was chosen every time, and a correctly configured upload path was never
+   * reached. That is why a working key changed nothing.
+   *
+   * Once the engine has proved itself dead, the browser path is abandoned for
+   * the rest of the session rather than retried on every press.
    */
   const serverReady = transcriptionReady(settings);
-  const mode: "browser" | "server" = supported || !serverReady ? "browser" : "server";
+  const mode: "browser" | "server" = serverReady && (browserDead.current || !supported) ? "server" : "browser";
 
   const teardown = () => {
     clearSilence();
@@ -165,6 +178,66 @@ export function useDictation(
   };
 
   /** Build a brand new recogniser. Never reuse a spent one. */
+  /* ---------------------------------------------------------- upload path */
+
+  /** Begin recording audio for upload. Reports failure through state. */
+  const startServer = useCallback(async () => {
+    setError(null);
+    setInterim("");
+    setStatus("Meminta izin mikrofon…");
+    wantListening.current = true;
+    try {
+      recording.current = await startRecording();
+      /*
+       * The user may have pressed stop while the permission prompt was open.
+       * Carrying on would leave the microphone open with nothing left to close
+       * it, which on Android keeps the recording indicator lit.
+       */
+      if (!wantListening.current) {
+        recording.current.cancel();
+        recording.current = null;
+        return;
+      }
+      setListening(true);
+      setStatus("Merekam… tekan lagi untuk selesai");
+    } catch (err) {
+      wantListening.current = false;
+      setListening(false);
+      setStatus("");
+      setError((err as Error).message);
+    }
+  }, []);
+
+  /** Finish the recording, upload it, and hand the transcript to the composer. */
+  const stopServer = useCallback(async () => {
+    const active = recording.current;
+    recording.current = null;
+    wantListening.current = false;
+    setListening(false);
+    if (!active) {
+      setStatus("");
+      return;
+    }
+
+    setStatus("Mentranskripsi…");
+    try {
+      const audio = await active.stop();
+      const cfg = transcriptionSettings(settings);
+      const text = await transcribe({
+        audio,
+        provider: cfg.provider,
+        model: cfg.model,
+        apiKey: cfg.apiKey,
+        language: cfg.language || undefined,
+      });
+      onTextRef.current(text);
+      setStatus("");
+    } catch (err) {
+      setStatus("");
+      setError((err as Error).message);
+    }
+  }, [settings]);
+
   const build = useCallback((): SpeechRecognitionLike | null => {
     const Ctor = getRecognition();
     if (!Ctor) return null;
@@ -306,6 +379,26 @@ export function useDictation(
         setListening(false);
         setStatus("");
         /*
+         * The engine is dead. Remember it, so the next press does not walk back
+         * into the same wall.
+         *
+         * `getRecognition()` still returns an object here — Android WebView
+         * exposes the constructor and then refuses to use it — so "supported"
+         * was true and the browser path was chosen every single time. That is
+         * why a working Groq key changed nothing: the fallback was never
+         * reached, because the code could not tell a usable engine from an
+         * object that only looks like one.
+         */
+        browserDead.current = true;
+        if (serverReady) {
+          setError(null);
+          setStatus("Pengenal suara browser tidak aktif — beralih ke transkripsi.");
+          /* Force the re-render that switches `mode` before recording starts. */
+          setBrowserDeadTick((n) => n + 1);
+          void startServer();
+          return;
+        }
+        /*
          * Named the browser, not "Chrome": the same failure happens in Kiwi and
          * anywhere else on Android, because the recogniser is a platform
          * service, not a Chrome feature. And the honest last line is that the
@@ -359,67 +452,7 @@ export function useDictation(
     };
 
     return r;
-  }, [lang]);
-
-  /* ---------------------------------------------------------- upload path */
-
-  /** Begin recording audio for upload. Reports failure through state. */
-  const startServer = useCallback(async () => {
-    setError(null);
-    setInterim("");
-    setStatus("Meminta izin mikrofon…");
-    wantListening.current = true;
-    try {
-      recording.current = await startRecording();
-      /*
-       * The user may have pressed stop while the permission prompt was open.
-       * Carrying on would leave the microphone open with nothing left to close
-       * it, which on Android keeps the recording indicator lit.
-       */
-      if (!wantListening.current) {
-        recording.current.cancel();
-        recording.current = null;
-        return;
-      }
-      setListening(true);
-      setStatus("Merekam… tekan lagi untuk selesai");
-    } catch (err) {
-      wantListening.current = false;
-      setListening(false);
-      setStatus("");
-      setError((err as Error).message);
-    }
-  }, []);
-
-  /** Finish the recording, upload it, and hand the transcript to the composer. */
-  const stopServer = useCallback(async () => {
-    const active = recording.current;
-    recording.current = null;
-    wantListening.current = false;
-    setListening(false);
-    if (!active) {
-      setStatus("");
-      return;
-    }
-
-    setStatus("Mentranskripsi…");
-    try {
-      const audio = await active.stop();
-      const cfg = transcriptionSettings(settings);
-      const text = await transcribe({
-        audio,
-        provider: cfg.provider,
-        model: cfg.model,
-        apiKey: cfg.apiKey,
-        language: cfg.language || undefined,
-      });
-      onTextRef.current(text);
-      setStatus("");
-    } catch (err) {
-      setStatus("");
-      setError((err as Error).message);
-    }
-  }, [settings]);
+  }, [lang, startServer]);
 
   const stop = useCallback(() => {
     wantListening.current = false;
