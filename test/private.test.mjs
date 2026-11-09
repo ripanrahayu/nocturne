@@ -22,10 +22,46 @@ ok(
   /if \(privateMode && !syncApi\.session\)/.test(app),
   "localMode let a stranger past the gate",
 );
+/*
+ * Two doors, both shut, and each tested by what it guards rather than by the
+ * shape of the expression.
+ *
+ * The previous version asked whether the file contained "{!privateMode && (",
+ * which the account-free button alone satisfied — so it would have kept
+ * passing after sign-up was reopened. These look for the guard on each
+ * specific control.
+ */
+const localDoor = login.slice(login.indexOf("login-local"));
 ok(
   "the account-free door is hidden on a private build",
-  /\{!privateMode && \(/.test(login),
+  /\{!privateMode && \(/.test(login.slice(0, login.indexOf("login-local"))),
   "Continue without an account must not be offered",
+);
+
+const switchDoor = login.slice(login.indexOf("login-switch"));
+ok(
+  "the create-account switch is hidden on a private build too",
+  /\{!privateMode && \(/.test(login.slice(0, login.indexOf("login-switch"))),
+  "a stranger could still create an account in Supabase",
+);
+ok("the switch is what the slice actually saw", /Create one/.test(switchDoor), switchDoor.slice(0, 60));
+
+/*
+ * The switch is only hidden. A script can still call the handler, so the
+ * submit path has to refuse a sign-up on a private build before it reaches
+ * the network — every account created is a row in the owner's database.
+ */
+ok(
+  "a forced sign-up is refused locally",
+  /if \(mode === "signup" && privateMode\)/.test(login),
+  "hiding a button is not a gate",
+);
+
+ok(
+  "the refusal happens before any request",
+  login.indexOf('mode === "signup" && privateMode') <
+    login.indexOf("await onSignUp"),
+  "the network call must come after the guard",
 );
 
 console.log(`\nprivate: ${pass}/${pass + fail.length} passed`);

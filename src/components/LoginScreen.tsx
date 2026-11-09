@@ -24,6 +24,12 @@ interface Props {
   /**
    * Private build: there is no account-free way in. Offering one here is what
    * let a stranger past the login screen onto the owner s balance.
+   *
+   * Sign-up goes the same way, and for the same reason. The gate in App only
+   * lets an allowed address through, but a stranger could still reach the form,
+   * create an account in Supabase, and be told to confirm an email — a dead end
+   * that also leaves junk accounts behind. Hiding the way in is honest; the
+   * real lock is disable_signup in Supabase, which this cannot reach.
    */
   privateMode?: boolean;
 }
@@ -55,6 +61,16 @@ export function LoginScreen({
 
     if (!mail.trim()) return setNotice("Enter your email.");
     if (pass.length < 6) return setNotice("Passwords are at least 6 characters.");
+
+    /*
+     * Belt and braces. The switch that puts this form into sign-up mode is not
+     * rendered on a private build, but nothing stops a script from calling the
+     * button, and every account created here is a row in someone else's
+     * database. Refusing locally is cheaper than cleaning up afterwards.
+     */
+    if (mode === "signup" && privateMode) {
+      return setNotice("This build is invite-only. Ask the owner for an account.");
+    }
 
     setWorking(true);
     try {
@@ -164,19 +180,21 @@ export function LoginScreen({
           </>
         )}
 
-        <p className="login-switch">
-          {mode === "signin" ? "No account yet?" : "Already have one?"}{" "}
-          <button
-            type="button"
-            onClick={() => {
-              setMode(mode === "signin" ? "signup" : "signin");
-              setNotice(null);
-              onClearError();
-            }}
-          >
-            {mode === "signin" ? "Create one" : "Sign in"}
-          </button>
-        </p>
+        {!privateMode && (
+          <p className="login-switch">
+            {mode === "signin" ? "No account yet?" : "Already have one?"}{" "}
+            <button
+              type="button"
+              onClick={() => {
+                setMode(mode === "signin" ? "signup" : "signin");
+                setNotice(null);
+                onClearError();
+              }}
+            >
+              {mode === "signin" ? "Create one" : "Sign in"}
+            </button>
+          </p>
+        )}
 
         {!privateMode && (
           <button className="login-local" onClick={onLocal}>
