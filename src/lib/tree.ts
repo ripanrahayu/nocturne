@@ -150,6 +150,9 @@ export function migrateConversation(raw: any): Conversation {
     model: raw?.model ?? "",
     systemPrompt: raw?.systemPrompt ?? "",
     usage: raw?.usage ?? { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+    // Carried through by hand: a field missing here is silently dropped on
+    // every reload, which is how a project assignment would vanish.
+    projectId: typeof raw?.projectId === "string" ? raw.projectId : undefined,
   };
 }
 

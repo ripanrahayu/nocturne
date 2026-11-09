@@ -12,6 +12,7 @@ import {
   IconTrash,
 } from "./Icons";
 import { formatCost, formatTokens } from "../lib/utils";
+import { t } from "../lib/i18n";
 
 interface Props {
   conversations: Conversation[];
@@ -37,13 +38,13 @@ function groupLabel(ts: number): string {
   const now = new Date();
   const d = new Date(ts);
   const sameDay = now.toDateString() === d.toDateString();
-  if (sameDay) return "Today";
+  if (sameDay) return t("group.today");
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (yesterday.toDateString() === d.toDateString()) return "Yesterday";
+  if (yesterday.toDateString() === d.toDateString()) return t("group.yesterday");
   const days = (now.getTime() - ts) / 86_400_000;
-  if (days < 7) return "Previous 7 days";
-  if (days < 30) return "Previous 30 days";
+  if (days < 7) return t("group.week");
+  if (days < 30) return t("group.month");
   return d.toLocaleDateString(undefined, { month: "long", year: "numeric" });
 }
 
@@ -117,7 +118,7 @@ export function Sidebar({
 
       <button className="new-chat-btn" onClick={onNew}>
         <IconPlus size={15} />
-        New chat
+        {t("app.newChat")}
       </button>
 
       <div className="conv-search">
@@ -125,8 +126,8 @@ export function Sidebar({
         <input
           type="search"
           value={query}
-          placeholder="Search chats"
-          aria-label="Search chats"
+          placeholder={t("app.search")}
+          aria-label={t("app.search")}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Escape") setQuery("");
@@ -141,7 +142,7 @@ export function Sidebar({
 
       <div className="conv-list">
         {needle && groups.length === 0 && (
-          <div className="conv-empty">No chats match “{query.trim()}”.</div>
+          <div className="conv-empty">{t("app.searchEmpty")}</div>
         )}
         {groups.map((group) => (
           <div key={group.label}>
@@ -216,7 +217,7 @@ export function Sidebar({
                           e.stopPropagation();
                           const count = Object.keys(conv.messages).length;
                           // An empty chat has nothing to lose.
-                          if (count === 0 || confirm(`Delete "${conv.title}"?`)) {
+                          if (count === 0 || confirm(`${t("app.delete")} "${conv.title}"?`)) {
                             onDelete(conv.id);
                           }
                         }}
@@ -236,13 +237,13 @@ export function Sidebar({
         {totalUsage.inputTokens + totalUsage.outputTokens > 0 && (
           <div className="usage-card">
             <div className="usage-row">
-              <span>Session tokens</span>
+              <span>{t("app.sessionTokens")}</span>
               <strong>
                 {formatTokens(totalUsage.inputTokens + totalUsage.outputTokens)}
               </strong>
             </div>
             <div className="usage-row">
-              <span>Est. cost</span>
+              <span>{t("app.estCost")}</span>
               <strong>{formatCost(totalUsage.costUsd)}</strong>
             </div>
           </div>
@@ -254,12 +255,12 @@ export function Sidebar({
               {accountEmail}
             </span>
           ) : (
-            <span className="account-label">Sign in</span>
+            <span className="account-label">{t("app.signIn")}</span>
           )}
         </button>
         <button className="foot-btn" onClick={onOpenPresets}>
           <IconSpark size={15} />
-          Prompt library
+          {t("app.promptLibrary")}
           {presetCount > 0 && (
             <span style={{ marginLeft: "auto", color: "var(--ink-500)", fontSize: 12 }}>
               {presetCount}
@@ -268,15 +269,15 @@ export function Sidebar({
         </button>
         <button className="foot-btn" onClick={onOpenSettings}>
           <IconGear size={15} />
-          Settings
+          {t("app.settings")}
         </button>
         <button className="foot-btn" onClick={onOpenUsage}>
           <IconSpark size={15} />
-          Usage
+          {t("app.usage")}
         </button>
         <button className="foot-btn" onClick={onOpenAbout}>
           <IconSpark size={15} />
-          About
+          {t("app.about")}
         </button>
         <div style={{ height: 4 }} />
         <div className="foot-btn" style={{ fontSize: 11.5, color: "var(--ink-500)", cursor: "default" }}>

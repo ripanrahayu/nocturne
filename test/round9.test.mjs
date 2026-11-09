@@ -81,8 +81,15 @@ const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 {
   const composer = src("src/components/Composer.tsx");
   const dict = src("src/lib/dictation.ts");
-  ok("the mic hides when unsupported", /dictation\.supported &&/.test(composer));
-  ok("dictation appends rather than replaces", /draft \? draft\.replace/.test(composer));
+  /*
+   * The button now always shows: hiding it left a Firefox user with no trace of
+   * dictation and no explanation. Pressing it says why instead.
+   */
+  ok("the mic is always present", /className={`icon-btn mic-btn/.test(composer));
+  ok(
+    "dictation appends rather than replaces",
+    /draftRef\.current/.test(composer) && /base \? base\.replace/.test(composer),
+  );
   ok("dictation cleans up on unmount", /rec\.current\?\.abort\(\)/.test(dict));
   ok("routine speech errors are not shown as failures", /no-speech/.test(dict) && /aborted/.test(dict));
 }

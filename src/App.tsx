@@ -8,7 +8,15 @@ import { AccountModal } from "./components/AccountModal";
 import { UsagePanel } from "./components/UsagePanel";
 import { AboutModal } from "./components/AboutModal";
 import { LoginScreen } from "./components/LoginScreen";
-import { IconDownload, IconMenu, IconPlus, IconSpark } from "./components/Icons";
+import {
+  IconArtifact,
+  IconDownload,
+  IconFolder,
+  IconMenu,
+  IconPlus,
+  IconShare,
+  IconSpark,
+} from "./components/Icons";
 import { useConversations, uid } from "./lib/store";
 import { PROVIDERS, modelInfo, effortOptions, type EffortLevel } from "./lib/providers";
 import type { Attachment, Message, Settings } from "./lib/types";
@@ -17,7 +25,22 @@ import { streamChat } from "./lib/api";
 import { headAt, pathFromHead } from "./lib/tree";
 import { useSync } from "./lib/sync";
 import { isOwnerEmail, isPrivateInstance } from "./lib/env";
-import { getLang, SPEECH_TAG } from "./lib/i18n";
+import { getLang, SPEECH_TAG, t } from "./lib/i18n";
+import { extractCodeBlocks } from "./lib/markdown";
+import {
+  addMemory,
+  deleteMemory,
+  listMemories,
+  listProjectFiles,
+  listProjects,
+  memoryBlock,
+  projectBlock,
+  type Memory,
+  type Project,
+} from "./lib/features";
+import { ArtifactPanel } from "./components/ArtifactPanel";
+import { ProjectsModal } from "./components/ProjectsModal";
+import { ShareModal } from "./components/ShareModal";
 
 /**
  * Shown when a model derails mid-answer. The text is discarded rather than
@@ -76,22 +99,10 @@ function Toast({ text }: { text: string }) {
 }
 
 const STARTERS = [
-  {
-    title: "Debug a tricky bug",
-    body: "Here's a stack trace and what I've tried so far. Walk me through finding the root cause.",
-  },
-  {
-    title: "Explain a codebase",
-    body: "Explain the architecture of this project, file by file, starting with the entry point.",
-  },
-  {
-    title: "Draft something",
-    body: "Write a tight, clear README for the project I'm about to describe.",
-  },
-  {
-    title: "Think out loud",
-    body: "Argue both sides of a decision I'm stuck on, then give me your call and why.",
-  },
+  { titleKey: "app.starter1", bodyKey: "app.starter1Body" },
+  { titleKey: "app.starter2", bodyKey: "app.starter2Body" },
+  { titleKey: "app.starter3", bodyKey: "app.starter3Body" },
+  { titleKey: "app.starter4", bodyKey: "app.starter4Body" },
 ];
 
 export default function App() {
@@ -111,6 +122,13 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [sysOpen, setSysOpen] = useState(false);
+  const [artifactsOpen, setArtifactsOpen] = useState(false);
+  const [projectsOpen, setProjectsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [memories, setMemories] = useState<Memory[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  /* The project whose instructions and files apply to the open chat. */
+  const [projectBrief, setProjectBrief] = useState("");
   const [pendingPresetId, setPendingPresetId] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
@@ -211,11 +229,22 @@ export default function App() {
        * prompt wins, since someone who wrote instructions has already said what
        * they want.
        */
-      const sysPrompt = ownPrompt.trim()
-        ? ownPrompt
-        : lang === "id"
-          ? "Jawab dalam bahasa Indonesia yang natural, kecuali pengguna memakai bahasa lain."
-          : "";
+      const language =
+        ownPrompt.trim()
+          ? ownPrompt
+          : lang === "id"
+            ? "Jawab dalam bahasa Indonesia yang natural, kecuali pengguna memakai bahasa lain."
+            : "";
+
+      /*
+       * Layered in a fixed order: the project brief (what this chat is about),
+       * then what is known about the user, then the language rule. Memory goes
+       * last-but-one because a specific instruction from the project should win
+       * over a general fact remembered from months ago.
+       */
+      const sysPrompt = [projectBrief, memoryBlock(memories), language]
+        .filter((part) => part.trim())
+        .join("\n\n");
 
       store.addMessage(convId, userMsg, parentId);
 
@@ -524,6 +553,74 @@ export default function App() {
   const lastAssistantId = [...thread].reverse().find((m) => m.role === "assistant")?.id;
 
   /*
+   * One fetch per signed-in session, not per message. If it fails the chat still
+   * works; losing memory is a degraded state, not a broken one.
+   */
+  useEffect(() => {
+    const session = syncApi.session;
+    if (!session) {
+      setMemories([]);
+      return;
+    }
+    let alive = true;
+    listMemories(session)
+      .then((rows) => {
+        if (alive) setMemories(rows);
+      })
+      .catch(() => {
+        /* memory is an enhancement; silence is correct here */
+      });
+    listProjects(session)
+      .then((rows) => {
+        if (alive) setProjects(rows);
+      })
+      .catch(() => {
+        /* projects are optional too */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [syncApi.session?.user.id, syncApi.session?.access_token]);
+
+  useEffect(() => {
+    const session = syncApi.session;
+    const projectId = conversation?.projectId;
+    if (!session || !projectId) {
+      setProjectBrief("");
+      return;
+    }
+    const project = projects.find((p) => p.id === projectId);
+    if (!project) {
+      setProjectBrief("");
+      return;
+    }
+    let alive = true;
+    listProjectFiles(session, projectId)
+      .then((files) => {
+        if (alive) setProjectBrief(projectBlock(project, files));
+      })
+      .catch(() => {
+        // Instructions alone still help if the files cannot be reached.
+        if (alive) setProjectBrief(project.instructions);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [syncApi.session?.user.id, conversation?.projectId, projects]);
+
+  const artifactBlocks = useMemo(
+    () =>
+      thread
+        .filter((m) => m.role === "assistant" && !m.error)
+        .flatMap((m) =>
+          extractCodeBlocks(m.content).map((b) => ({ ...b, messageId: m.id })),
+        )
+        // Ignore inline snippets and shell one-liners; the panel is for files.
+        .filter((b) => b.code.trim().length >= 24),
+    [thread],
+  );
+
+  /*
    * Private build: no session, no app — and no "continue without an account"
    * door either, which is what let a stranger past the login screen.
    */
@@ -691,7 +788,7 @@ export default function App() {
             </span>
           </button>
 
-          <button className="icon-btn" onClick={() => setLibraryOpen(true)} title="Prompt library (⌘/Ctrl+Shift+P)">
+          <button className="icon-btn" onClick={() => setLibraryOpen(true)} title={`${t("app.promptLibrary")} (⌘/Ctrl+Shift+P)`}>
             <IconSpark size={17} />
           </button>
           <button
@@ -703,7 +800,51 @@ export default function App() {
               <path d="M4 6h16M4 12h10M4 18h13" />
             </svg>
           </button>
-          <button className="icon-btn" onClick={exportConversation} title="Export chat as Markdown">
+          {syncApi.session && conversation && (
+            <button className="icon-btn" title="Share" onClick={() => setShareOpen(true)}>
+              <IconShare size={17} />
+            </button>
+          )}
+          {syncApi.session && (
+            <button
+              className={`icon-btn${projects.length ? " artifact-btn" : ""}`}
+              title="Projects"
+              onClick={() => setProjectsOpen(true)}
+            >
+              <IconFolder size={17} />
+            </button>
+          )}
+          {projects.length > 0 && conversation && (
+            <div className="project-pill" title="Project">
+              <select
+                aria-label="Project"
+                value={conversation.projectId ?? ""}
+                onChange={(e) => {
+                  const id = e.target.value || undefined;
+                  store.patchConversation(conversation.id, { projectId: id });
+                }}
+              >
+                <option value="">No project</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {artifactBlocks.length > 0 && (
+            <button
+              className={`icon-btn artifact-btn${artifactsOpen ? " active" : ""}`}
+              onClick={() => setArtifactsOpen((v) => !v)}
+              title="Artifacts"
+              aria-pressed={artifactsOpen}
+            >
+              <IconArtifact size={17} />
+              <span className="artifact-count">{artifactBlocks.length}</span>
+            </button>
+          )}
+          <button className="icon-btn" onClick={exportConversation} title={t("app.exportChat")}>
             <IconDownload size={17} />
           </button>
         </div>
@@ -711,28 +852,33 @@ export default function App() {
         <div className="scroller" ref={scrollRef}>
           {thread.length === 0 ? (
             <div className="empty">
-              <div className="empty-mark">
-                Where do we <em>begin</em>?
-              </div>
+              <div className="empty-mark">{t("app.emptyWhere")}</div>
               <div className="empty-sub">
-                {hasKey
-                  ? "Ask anything. Everything stays on this device — only the request itself goes to your provider."
-                  : `Add your ${provider.label} API key in Settings, or point Nocturne at a local model.`}
+                {hasKey ? t("app.emptySub") : t("app.emptyNoKey", { provider: provider.label })}
               </div>
               <div className="starters">
-                {STARTERS.map((s) => (
-                  <button
-                    key={s.title}
-                    className="starter"
-                    onClick={() => {
-                      setDraft(s.body);
-                      setFillTick((n) => n + 1);
-                    }}
-                  >
-                    <strong>{s.title}</strong>
-                    {s.body}
-                  </button>
-                ))}
+                {STARTERS.map((s) => {
+                  /*
+                   * The button is filled with the translated body, so a user
+                   * who cannot read English is not handed an English prompt to
+                   * send.
+                   */
+                  const title = t(s.titleKey);
+                  const body = t(s.bodyKey);
+                  return (
+                    <button
+                      key={s.titleKey}
+                      className="starter"
+                      onClick={() => {
+                        setDraft(body);
+                        setFillTick((n) => n + 1);
+                      }}
+                    >
+                      <strong>{title}</strong>
+                      {body}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : (
@@ -752,7 +898,7 @@ export default function App() {
                   onSavePreset={(text) => {
                     const name = text.replace(/\s+/g, " ").trim().slice(0, 42) || "Preset";
                     store.createPreset(name, text);
-                    showToast("Saved to prompt library");
+                    showToast(t("app.savedToLibrary"));
                   }}
                 />
               ))}
@@ -774,6 +920,31 @@ export default function App() {
           onOpenLibrary={() => setLibraryOpen(true)}
         />
       </main>
+      {artifactsOpen && (
+        <ArtifactPanel blocks={artifactBlocks} onClose={() => setArtifactsOpen(false)} />
+      )}
+
+      {projectsOpen && syncApi.session && (
+        <ProjectsModal
+          session={syncApi.session}
+          projects={projects}
+          onClose={() => setProjectsOpen(false)}
+          onChanged={() => {
+            const session = syncApi.session;
+            if (!session) return;
+            listProjects(session).then(setProjects).catch(() => {});
+          }}
+        />
+      )}
+
+      {shareOpen && syncApi.session && conversation && (
+        <ShareModal
+          session={syncApi.session}
+          conversation={conversation}
+          messages={thread.map((m) => ({ role: m.role, content: m.content }))}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
 
       {sysOpen && conversation && (
         <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && setSysOpen(false)}>
@@ -874,6 +1045,44 @@ export default function App() {
 
       {settingsOpen && (
         <SettingsModal
+          memories={memories}
+          signedIn={!!syncApi.session}
+          onAddMemory={(text) => {
+            const session = syncApi.session;
+            if (!session) return;
+            /*
+             * Shown before the write returns: a memory that appears only after a
+             * round trip feels like it did not take, and the user presses again.
+             */
+            const optimistic: Memory = {
+              id: `local-${Date.now()}`,
+              content: text.trim(),
+              source: "user",
+              created_at: new Date().toISOString(),
+            };
+            setMemories((prev) => [optimistic, ...prev]);
+            addMemory(session, text)
+              .then((row) => {
+                if (!row) return;
+                setMemories((prev) => prev.map((m) => (m.id === optimistic.id ? row : m)));
+              })
+              .catch(() => {
+                setMemories((prev) => prev.filter((m) => m.id !== optimistic.id));
+                showToast("Could not save that memory");
+              });
+          }}
+          onDeleteMemory={(id) => {
+            const session = syncApi.session;
+            if (!session) return;
+            const gone = memories.find((m) => m.id === id);
+            setMemories((prev) => prev.filter((m) => m.id !== id));
+            // A local-only row has no server copy to remove.
+            if (id.startsWith("local-")) return;
+            deleteMemory(session, id).catch(() => {
+              if (gone) setMemories((prev) => [gone, ...prev]);
+              showToast("Could not delete that memory");
+            });
+          }}
           settings={settings}
           activeModel={conversation?.model}
           onChange={(patch) => {

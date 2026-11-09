@@ -1281,17 +1281,21 @@ body {
   white-space: nowrap;
 }
 
-/*
- * Below 480px something has to give. The effort pill is the least costly to
- * drop: its setting also lives in Settings, and the model name is the one the
- * user actually reads while chatting.
- */
 @media (max-width: 480px) {
+  /* Both pills stay reachable; they give up padding and width, not existence. */
   .topbar .effort-pill {
+    padding: 3px 6px;
+    font-size: 12px;
+  }
+  .topbar .effort-pill svg {
     display: none;
   }
   .model-pill select {
-    max-width: 34vw;
+    max-width: 30vw;
+  }
+  .effort-pill select {
+    max-width: 22vw;
+    text-overflow: ellipsis;
   }
 }
 
@@ -1398,4 +1402,469 @@ body {
   font-style: normal;
   color: #ffd8a8;
   background: rgba(255, 169, 77, 0.12);
+}
+
+/* A live dictation strip, so "is it hearing me?" never needs guessing. */
+.dictation-live {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  margin: 0 0 6px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  color: var(--ink-200);
+  background: color-mix(in srgb, var(--ember) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ember) 32%, transparent);
+}
+
+.dictation-label {
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+/* Three bars rising and falling: the common shorthand for "recording". */
+.dictation-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.dictation-bars i {
+  display: block;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--ember);
+  animation: dictation-bar 0.9s ease-in-out infinite;
+}
+
+.dictation-bars i:nth-child(1) { height: 5px;  animation-delay: 0s; }
+.dictation-bars i:nth-child(2) { height: 11px; animation-delay: 0.15s; }
+.dictation-bars i:nth-child(3) { height: 7px;  animation-delay: 0.3s; }
+
+@keyframes dictation-bar {
+  0%, 100% { transform: scaleY(0.45); }
+  50%      { transform: scaleY(1); }
+}
+
+.dictation-interim {
+  color: var(--ink-400);
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dictation-bars i { animation: none; }
+}
+
+/* ------------------------------- artifacts ------------------------------- */
+
+.artifact-btn {
+  position: relative;
+}
+
+.artifact-btn.active {
+  color: var(--ember);
+  background: color-mix(in srgb, var(--ember) 14%, transparent);
+}
+
+.artifact-count {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 13px;
+  height: 13px;
+  padding: 0 3px;
+  border-radius: 7px;
+  font-size: 9px;
+  line-height: 13px;
+  font-weight: 600;
+  text-align: center;
+  color: #0b0b0e;
+  background: var(--ember);
+}
+
+.artifacts {
+  display: flex;
+  flex-direction: column;
+  width: min(46%, 620px);
+  min-width: 320px;
+  border-left: 1px solid var(--line);
+  background: var(--bg-raised, #101014);
+  overflow: hidden;
+}
+
+.artifacts-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.artifacts-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-100);
+}
+
+.artifacts-head .icon-btn {
+  margin-left: auto;
+}
+
+.artifacts-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 10px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.artifacts-tabs::-webkit-scrollbar { display: none; }
+
+.artifacts-tab {
+  flex: 0 0 auto;
+  max-width: 42vw;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  color: var(--ink-400);
+  background: transparent;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.artifacts-tab.active {
+  color: var(--ink-100);
+  background: color-mix(in srgb, var(--ink-100) 7%, transparent);
+  border-color: var(--line);
+}
+
+.artifacts-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+}
+
+.artifacts-spacer { flex: 1; }
+
+.artifacts-modes {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink-100) 6%, transparent);
+}
+
+.artifacts-modes .seg {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--ink-500);
+  background: transparent;
+  cursor: pointer;
+}
+
+.artifacts-modes .seg.active {
+  color: var(--ink-100);
+  background: color-mix(in srgb, var(--ink-100) 12%, transparent);
+}
+
+.artifacts-lang {
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.artifacts-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+
+/* The frame runs model-written code, so it gets no privileges over the app. */
+.artifacts-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  border: 0;
+  background: #0b0b0e;
+}
+
+.artifacts-code {
+  margin: 0;
+  padding: 12px 14px;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ink-200);
+}
+
+.artifacts-empty {
+  margin: 0;
+  padding: 24px 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-500);
+}
+
+/* Artifacts sit beside the chat on a desktop and over it on a phone. */
+@media (max-width: 820px) {
+  .artifacts {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    min-width: 0;
+    z-index: 40;
+  }
+}
+
+/* --------------------------------- memory -------------------------------- */
+
+.memory-add {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.memory-add input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg-input, rgba(255, 255, 255, 0.04));
+  color: var(--ink-100);
+  font-size: 13.5px;
+}
+
+.memory-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.memory-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-200);
+}
+
+.memory-list li span {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+/* -------------------------------- projects ------------------------------- */
+
+.project-pill {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.project-pill select {
+  max-width: 120px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-300);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+@media (max-width: 560px) {
+  .project-pill select {
+    max-width: 26vw;
+  }
+}
+
+.projects-modal {
+  width: min(92vw, 780px);
+}
+
+.projects-body {
+  display: flex;
+  gap: 14px;
+  min-height: 0;
+  padding: 14px 16px;
+  overflow: hidden;
+}
+
+.projects-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 200px;
+  flex-shrink: 0;
+  overflow-y: auto;
+}
+
+.projects-new {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.projects-new input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink-100);
+  font-size: 12.5px;
+}
+
+.projects-item {
+  padding: 7px 10px;
+  border-radius: 7px;
+  border: 0;
+  text-align: left;
+  font-size: 13px;
+  color: var(--ink-300);
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.projects-item.active {
+  color: var(--ink-100);
+  background: color-mix(in srgb, var(--ink-100) 8%, transparent);
+}
+
+.projects-pane {
+  flex: 1;
+  min-width: 0;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.projects-pane textarea,
+.projects-pane input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink-100);
+  font-size: 13.5px;
+  font-family: inherit;
+  resize: vertical;
+}
+
+.projects-error {
+  margin: 0;
+  padding: 8px 16px 14px;
+  font-size: 12.5px;
+  color: #ffd8a8;
+}
+
+@media (max-width: 680px) {
+  .projects-body {
+    flex-direction: column;
+  }
+  .projects-list {
+    width: 100%;
+    max-height: 30vh;
+  }
+}
+
+/* ------------------------------ shared page ------------------------------ */
+
+.shared-view {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 32px 20px 64px;
+  color: var(--ink-200);
+}
+
+.shared-note {
+  text-align: center;
+  padding-top: 20vh;
+}
+
+.shared-head h1 {
+  margin: 0 0 6px;
+  font-size: 1.5rem;
+  color: var(--ink-100);
+}
+
+.shared-head p {
+  margin: 0 0 26px;
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+
+.shared-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.shared-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.shared-who {
+  font-size: 11.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.shared-body {
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.6;
+  /* Shared text is untrusted: preserve the line breaks without rendering HTML. */
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.shared-msg.user .shared-body {
+  width: fit-content;
+  max-width: 100%;
+  background: color-mix(in srgb, var(--ember) 9%, transparent);
+}
+
+.shared-foot {
+  margin-top: 32px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
 }

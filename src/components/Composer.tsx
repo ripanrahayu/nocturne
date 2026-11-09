@@ -45,6 +45,13 @@ export function Composer({
   const fileRef = useRef<HTMLInputElement>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
+  /*
+   * The recognition callbacks are created once, on the first press, and keep
+   * whatever `draft` was at that moment. This ref keeps them looking at the
+   * live value instead.
+   */
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
 
   /*
    * Dictation appends to whatever is already typed rather than replacing it:
@@ -52,7 +59,15 @@ export function Composer({
    * round. A space separates the two so words do not fuse.
    */
   const dictation = useDictation((text) => {
-    setDraft((draft ? draft.replace(/\s*$/, " ") : "") + text + " ");
+    /*
+     * `setDraft` is a plain setter taking a string, not a reducer: passing it a
+     * function set the draft to `[object Function]`'s stringified body, which
+     * React renders as an unchanged box. Reading the current value from the
+     * render scope is correct here because a phrase only lands on a finished
+     * result event, never mid-keystroke holding a stale closure for long.
+     */
+    const base = draftRef.current;
+    setDraft((base ? base.replace(/\s*$/, " ") : "") + text + " ");
   }, dictationLang);
 
   useEffect(() => {
@@ -189,9 +204,21 @@ export function Composer({
           }}
         />
 
-        {(dictation.interim || dictation.error) && (
-          <p className={`dictation-note${dictation.error ? " bad" : ""}`} role="status">
-            {dictation.error ?? dictation.interim}
+        {dictation.listening && (
+          <div className="dictation-live" role="status" aria-live="polite">
+            <span className="dictation-bars" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="dictation-label">Mendengarkan…</span>
+            {dictation.interim && <em className="dictation-interim">{dictation.interim}</em>}
+          </div>
+        )}
+
+        {dictation.error && (
+          <p className="dictation-note bad" role="alert">
+            {dictation.error}
           </p>
         )}
 
@@ -219,21 +246,21 @@ export function Composer({
           >
             <IconSlash size={16} />
           </button>
-          {/*
-            Hidden entirely when the browser has no speech engine (Firefox).
-            A control that exists but does nothing is worse than no control.
-          */}
-          {dictation.supported && (
-            <button
-              className={`icon-btn mic-btn${dictation.listening ? " live" : ""}`}
-              title={dictation.listening ? t("composer.stopDictate") : t("composer.dictate")}
-              aria-pressed={dictation.listening}
-              onClick={dictation.toggle}
-              disabled={busy}
-            >
-              <IconMic size={16} />
-            </button>
-          )}
+          <button
+            className={`icon-btn mic-btn${dictation.listening ? " live" : ""}`}
+            title={
+              dictation.listening
+                ? t("composer.stopDictate")
+                : dictation.supported
+                  ? t("composer.dictate")
+                  : "Dikte tidak didukung browser ini"
+            }
+            aria-pressed={dictation.listening}
+            onClick={dictation.toggle}
+            disabled={busy}
+          >
+            <IconMic size={16} />
+          </button>
 
           <span className="composer-hint">
             {nearLimit ? (

@@ -8,6 +8,7 @@ import { modelInfo } from "../lib/providers";
 import type { Conversation } from "../lib/types";
 import { siblingIndex, siblingsOf } from "../lib/tree";
 import { IconCheck, IconCopy, IconDownload } from "./Icons";
+import { t } from "../lib/i18n";
 
 function UsageBadge({ usage, model }: { usage: Usage; model?: string }) {
   if (!usage.inputTokens && !usage.outputTokens) return null;
@@ -98,7 +99,9 @@ export function MessageView({
   return (
     <div className={`msg ${message.role}`} data-msg-id={message.id}>
       <div className="msg-meta">
-        <span className="who">{message.role === "user" ? "You" : meta?.label ?? "Assistant"}</span>
+        <span className="who">
+          {message.role === "user" ? t("app.you") : (meta?.label ?? "Assistant")}
+        </span>
         {message.usage && <UsageBadge usage={message.usage} model={message.model} />}
         {message.stopReason === "max_tokens" && (
           <span style={{ color: "var(--ember)" }}>· truncated</span>
@@ -232,7 +235,7 @@ export function MessageView({
         <div className="msg-actions">
           <button className="act" onClick={copy}>
             {copied ? <IconCheck size={13} /> : <IconCopy size={13} />}
-            {copied ? "Copied" : "Copy"}
+            {copied ? t("reply.copied") : t("reply.copy")}
           </button>
           {message.role === "user" && (
             <>
@@ -252,7 +255,7 @@ export function MessageView({
           )}
           {message.role === "assistant" && (
             <button className="act" onClick={() => onRegenerate(message)} disabled={busy}>
-              Regenerate
+              {t("app.regenerate")}
             </button>
           )}
           {message.role === "assistant" && (

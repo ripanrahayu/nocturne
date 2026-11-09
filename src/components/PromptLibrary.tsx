@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { PromptPreset } from "../lib/types";
 import { extractVariables, fillVariables } from "../lib/tree";
 import { copyText, downloadFile } from "../lib/utils";
+import { t } from "../lib/i18n";
 import { IconCheck, IconPlus, IconSearch, IconTrash, IconX } from "./Icons";
 
 interface Props {
@@ -80,7 +81,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal" role="dialog" aria-modal="true" style={{ maxWidth: 680 }}>
         <div className="modal-head">
-          <div className="modal-title">Prompt library</div>
+          <div className="modal-title">{t("app.promptLibrary")}</div>
           <button className="btn ghost" onClick={startNew} style={{ marginRight: 8 }}>
             <IconPlus size={13} /> New
           </button>

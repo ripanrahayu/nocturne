@@ -226,6 +226,16 @@ const EFFORT_SUPPORT: Record<string, Partial<Record<EffortLevel, string>>> = {
   "deepseek-ai/DeepSeek-V4.1-Flash-1017": { low: "low", medium: "high", high: "max" },
   "deepseek-chat": { low: "low", medium: "medium", high: "high" },
   "deepseek-reasoner": { low: "low", medium: "medium", high: "high" },
+  "zai-org/GLM-5.3-Flash": { low: "low", medium: "medium", high: "high" },
+  "GLM-5.3": { low: "low", medium: "medium", high: "high" },
+  "moonshotai/Kimi-K3": { low: "low", medium: "medium", high: "high" },
+  "moonshotai/Kimi-K3.1-Pro": { low: "low", medium: "medium", high: "high" },
+  "Qwen/Qwen3.8-27B-FP8": { low: "low", medium: "medium", high: "high" },
+  "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4": {
+    low: "low",
+    medium: "medium",
+    high: "high",
+  },
 };
 
 /** Returns null when the model has no effort control. */

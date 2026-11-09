@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { SharedView } from "./components/ShareModal";
 import "./styles.css";
 // Loaded after the base sheet so it can retune it without specificity wars.
 import "./refresh.css";
@@ -18,9 +19,20 @@ import { initLang } from "./lib/i18n";
 initTheme();
 initLang();
 
+/*
+ * A shared link is a real route: /#/s/<token>. Hash routing rather than a path
+ * because the app is static-hosted — a path would 404 on reload unless the host
+ * is told to rewrite, and a link that breaks on refresh is not a link worth
+ * sharing.
+ *
+ * The recipient gets the read-only page and nothing else. No session is created,
+ * no chat list is loaded, and the app's own gate never runs.
+ */
+const shareMatch = /^#\/s\/([0-9a-f]{64})$/.exec(window.location.hash);
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    {shareMatch ? <SharedView token={shareMatch[1]} /> : <App />}
   </StrictMode>,
 );
 

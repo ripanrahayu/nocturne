@@ -1,0 +1,217 @@
+import { useEffect, useState } from "react";
+import { createShare, deleteShare, fetchShared, listShares, type ShareLink } from "../lib/features";
+import type { Conversation } from "../lib/types";
+import type { Session } from "../lib/supabase";
+import { copyText } from "../lib/utils";
+import { IconCheck, IconCopy, IconTrash, IconX } from "./Icons";
+
+interface Props {
+  session: Session;
+  conversation: Conversation;
+  /** the visible thread, so the share holds what the user is looking at */
+  messages: { role: string; content: string }[];
+  onClose: () => void;
+}
+
+/**
+ * Sharing one chat by link.
+ *
+ * What is uploaded is a snapshot of the visible thread, not the conversation id.
+ * A pointer would let anyone holding the link watch later replies arrive, and
+ * would break the moment the user branched or edited.
+ *
+ * The owner keeps a list here so a link shared by mistake can be revoked. That is
+ * the only reason the list exists: a share the user cannot see is a share they
+ * cannot take back.
+ */
+export function ShareModal({ session, conversation, messages, onClose }: Props) {
+  const [links, setLinks] = useState<ShareLink[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const urlFor = (token: string) => `${origin}/#/s/${token}`;
+
+  const reload = () => {
+    listShares(session)
+      .then(setLinks)
+      .catch(() => setLinks([]));
+  };
+
+  useEffect(reload, [session.access_token]);
+
+  const share = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const row = await createShare(session, conversation.id, conversation.title, {
+        title: conversation.title,
+        messages: messages.map((m) => ({ role: m.role, content: m.content })),
+        sharedAt: new Date().toISOString(),
+      });
+      if (!row) throw new Error("No link was returned");
+      setLinks((prev) => [row, ...prev]);
+      await copyText(urlFor(row.token));
+      setCopied(row.token);
+      setTimeout(() => setCopied(null), 1600);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create a link");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal">
+        <div className="modal-head">
+          <div className="modal-title">Share this chat</div>
+          <button className="icon-btn" onClick={onClose} aria-label="Close">
+            <IconX size={16} />
+          </button>
+        </div>
+
+        <div className="modal-body">
+          <p className="hint">
+            Anyone with the link can read a copy of the messages shown here. They cannot change it,
+            and later messages are not added. API keys and account details are never included.
+          </p>
+
+          <button className="btn primary" disabled={busy || messages.length === 0} onClick={share}>
+            {busy ? "Creating…" : "Create read-only link"}
+          </button>
+
+          {messages.length === 0 && <p className="hint">Nothing to share in an empty chat.</p>}
+
+          {error && <p className="projects-error">{error}</p>}
+
+          {links.length > 0 && (
+            <>
+              <div className="field" style={{ marginTop: 16 }}>
+                <label>Links</label>
+              </div>
+              <ul className="memory-list">
+                {links.map((l) => (
+                  <li key={l.token}>
+                    <span>
+                      {l.title}
+                      <br />
+                      <span style={{ fontSize: 11.5, color: "var(--ink-500)" }}>
+                        {new Date(l.created_at).toLocaleString()}
+                      </span>
+                    </span>
+                    <button
+                      className="icon-btn"
+                      title="Copy link"
+                      onClick={async () => {
+                        await copyText(urlFor(l.token));
+                        setCopied(l.token);
+                        setTimeout(() => setCopied(null), 1600);
+                      }}
+                    >
+                      {copied === l.token ? <IconCheck size={13} /> : <IconCopy size={13} />}
+                    </button>
+                    <button
+                      className="icon-btn"
+                      title="Revoke"
+                      onClick={async () => {
+                        setLinks((prev) => prev.filter((x) => x.token !== l.token));
+                        try {
+                          await deleteShare(session, l.token);
+                        } catch {
+                          setError("Could not revoke that link");
+                          reload();
+                        }
+                      }}
+                    >
+                      <IconTrash size={13} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The read-only page a recipient sees.
+ *
+ * No app chrome, no composer, no settings: this route exists to be read, and
+ * showing a chat input that cannot work would be a lie.
+ */
+export function SharedView({ token }: { token: string }) {
+  const [state, setState] = useState<
+    | { kind: "loading" }
+    | { kind: "missing" }
+    | { kind: "ready"; title: string; messages: { role: string; content: string }[]; at: string }
+  >({ kind: "loading" });
+
+  useEffect(() => {
+    let alive = true;
+    fetchShared(token)
+      .then((row) => {
+        if (!alive) return;
+        if (!row) {
+          setState({ kind: "missing" });
+          return;
+        }
+        setState({
+          kind: "ready",
+          title: row.title,
+          messages: Array.isArray(row.payload?.messages) ? row.payload.messages : [],
+          at: row.created_at,
+        });
+      })
+      .catch(() => alive && setState({ kind: "missing" }));
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+
+  if (state.kind === "loading") {
+    return <div className="shared-view shared-note">Loading…</div>;
+  }
+
+  if (state.kind === "missing") {
+    return (
+      <div className="shared-view shared-note">
+        <h1>Link not found</h1>
+        <p>It may have been revoked, or mistyped.</p>
+        <a className="btn primary" href="/">
+          Open Nocturne
+        </a>
+      </div>
+    );
+  }
+
+  return (
+    <div className="shared-view">
+      <header className="shared-head">
+        <h1>{state.title}</h1>
+        <p>
+          Shared from Nocturne · {new Date(state.at).toLocaleDateString()} · read-only
+        </p>
+      </header>
+
+      <div className="shared-thread">
+        {state.messages.map((m, i) => (
+          <article key={i} className={`shared-msg ${m.role}`}>
+            <div className="shared-who">{m.role === "user" ? "You" : "Assistant"}</div>
+            <div className="shared-body">{m.content}</div>
+          </article>
+        ))}
+      </div>
+
+      <footer className="shared-foot">
+        <a className="btn" href="/">
+          Open Nocturne
+        </a>
+      </footer>
+    </div>
+  );
+}

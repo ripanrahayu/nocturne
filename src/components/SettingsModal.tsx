@@ -6,7 +6,8 @@ import { getLang, setLang, LANG_LABEL, t, type Lang } from "../lib/i18n";
 import type { ProviderId, Settings } from "../lib/types";
 import { PROVIDERS } from "../lib/providers";
 import { listOllamaModels, listOpenAiModels } from "../lib/api";
-import { IconX } from "./Icons";
+import { IconTrash, IconX } from "./Icons";
+import type { Memory } from "../lib/features";
 
 interface Props {
   settings: Settings;
@@ -17,11 +18,29 @@ interface Props {
   onWipe: () => void;
   /** The model the open conversation uses, for model-specific warnings. */
   activeModel?: string;
+  /** Null when signed out: memory needs an account to sync across devices. */
+  memories: Memory[];
+  onAddMemory: (text: string) => void;
+  onDeleteMemory: (id: string) => void;
+  signedIn: boolean;
 }
 
-type Tab = "provider" | "generation" | "appearance" | "data";
+type Tab = "provider" | "generation" | "appearance" | "memory" | "data";
 
-export function SettingsModal({ settings, onChange, onClose, onExport, onImport, onWipe, activeModel }: Props) {
+export function SettingsModal({
+  settings,
+  onChange,
+  onClose,
+  onExport,
+  onImport,
+  onWipe,
+  activeModel,
+  memories,
+  onAddMemory,
+  onDeleteMemory,
+  signedIn,
+}: Props) {
+  const [memoryDraft, setMemoryDraft] = useState("");
   const [tab, setTab] = useState<Tab>("provider");
   const [theme, setTheme] = useState<Theme>(() => storedTheme());
   const install = useInstall();
@@ -67,6 +86,9 @@ export function SettingsModal({ settings, onChange, onClose, onExport, onImport,
             </button>
             <button className={`tab${tab === "appearance" ? " active" : ""}`} onClick={() => setTab("appearance")}>
               Appearance
+            </button>
+            <button className={`tab${tab === "memory" ? " active" : ""}`} onClick={() => setTab("memory")}>
+              Memory
             </button>
             <button className={`tab${tab === "data" ? " active" : ""}`} onClick={() => setTab("data")}>
               Data
@@ -364,6 +386,69 @@ export function SettingsModal({ settings, onChange, onClose, onExport, onImport,
                   <option value="off">Disabled (wait for full response)</option>
                 </select>
               </div>
+            </>
+          )}
+
+          {tab === "memory" && (
+            <>
+              <div className="field">
+                <label>Memory</label>
+                <p className="hint">
+                  Facts added here are prepended to the system prompt of every chat, so the model
+                  starts out already knowing them. Each one costs a few tokens on every message, so
+                  keep the list short.
+                </p>
+              </div>
+
+              {!signedIn ? (
+                <p className="hint">Sign in to keep memories across devices.</p>
+              ) : (
+                <>
+                  <div className="memory-add">
+                    <input
+                      value={memoryDraft}
+                      placeholder="Prefers short answers, writes TypeScript…"
+                      maxLength={400}
+                      onChange={(e) => setMemoryDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && memoryDraft.trim()) {
+                          onAddMemory(memoryDraft);
+                          setMemoryDraft("");
+                        }
+                      }}
+                    />
+                    <button
+                      className="btn primary"
+                      disabled={!memoryDraft.trim()}
+                      onClick={() => {
+                        onAddMemory(memoryDraft);
+                        setMemoryDraft("");
+                      }}
+                    >
+                      Add
+                    </button>
+                  </div>
+
+                  {memories.length === 0 ? (
+                    <p className="hint">Nothing remembered yet.</p>
+                  ) : (
+                    <ul className="memory-list">
+                      {memories.map((m) => (
+                        <li key={m.id}>
+                          <span>{m.content}</span>
+                          <button
+                            className="icon-btn"
+                            title="Forget this"
+                            onClick={() => onDeleteMemory(m.id)}
+                          >
+                            <IconTrash size={13} />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
             </>
           )}
 

@@ -56,6 +56,7 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const insecure = typeof window !== "undefined" && !window.isSecureContext;
   const rec = useRef<SpeechRecognitionLike | null>(null);
   /*
    * Safari ends the session after a pause even with continuous = true. This flag
@@ -66,7 +67,8 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
 
-  const supported = typeof window !== "undefined" && getRecognition() !== null;
+  const supported =
+    typeof window !== "undefined" && getRecognition() !== null && window.isSecureContext;
 
   const stop = useCallback(() => {
     wantListening.current = false;
@@ -121,9 +123,11 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
         if (code === "not-allowed" || code === "service-not-allowed") {
           setError("Microphone permission was refused.");
         } else if (code === "network") {
-          setError("Dictation needs a connection on this browser.");
+          setError("Dikte di browser ini butuh koneksi internet.");
+        } else if (code === "language-not-supported") {
+          setError("Bahasa dikte tidak didukung browser ini.");
         } else {
-          setError("Dictation stopped unexpectedly.");
+          setError(`Dikte berhenti: ${code}`);
         }
         wantListening.current = false;
         setListening(false);
@@ -149,19 +153,47 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
     try {
       rec.current.start();
       setListening(true);
-    } catch {
+    } catch (err) {
       /*
-       * start() throws if a session is already running. Treat that as "already
-       * listening" rather than an error the user has to dismiss.
+       * start() throws InvalidStateError when a session is already running —
+       * that one is genuinely "already listening". Any other failure means no
+       * engine is running, and pretending otherwise left a button that lit up
+       * and did nothing.
        */
-      setListening(true);
+      const name = (err as { name?: string })?.name ?? "";
+      if (name === "InvalidStateError") {
+        setListening(true);
+        return;
+      }
+      wantListening.current = false;
+      setListening(false);
+      setError(
+        name === "NotAllowedError"
+          ? "Mikrofon butuh HTTPS dan izin. Cek ikon gembok di address bar."
+          : "Browser menolak memulai dikte. Coba Chrome atau Safari.",
+      );
     }
   }, [lang]);
 
   const toggle = useCallback(() => {
-    if (listening) stop();
-    else start();
-  }, [listening, start, stop]);
+    if (listening) {
+      stop();
+      return;
+    }
+    /*
+     * Pressing a button that cannot work must explain itself. Silence here is
+     * what made the first version look broken rather than unsupported.
+     */
+    if (!supported) {
+      setError(
+        typeof window !== "undefined" && !window.isSecureContext
+          ? "Dikte butuh HTTPS. Buka lewat https:// atau localhost."
+          : "Browser ini tidak punya pengenal suara. Coba Chrome, Edge atau Safari.",
+      );
+      return;
+    }
+    start();
+  }, [listening, start, stop, supported]);
 
   // Never leave the microphone open after the composer unmounts.
   useEffect(

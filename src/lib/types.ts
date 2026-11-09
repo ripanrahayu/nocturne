@@ -61,6 +61,8 @@ export interface Conversation {
   systemPrompt: string;
   usage: Usage;
   pinned?: boolean;
+  /** groups this chat under a project whose instructions apply to it */
+  projectId?: string;
 }
 
 export interface PromptPreset {
