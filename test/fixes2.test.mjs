@@ -41,12 +41,17 @@ const SEED = {
   presets: [],
   settings: {
     providerId: "river",
-    keys: {},
+    /*
+     * A key has to be present or the app never sends and the streaming
+     * indicator these tests are about can never appear. The route handler
+     * answers before any real network call, so the value is never used.
+     */
+    keys: { river: "test-key" },
     customBaseUrl: "",
     customModel: "",
     systemPrompt: "",
     temperature: 1,
-    maxTokens: 4000,
+    maxTokens: 16000,
     historyLimit: 20,
     streaming: true,
   },

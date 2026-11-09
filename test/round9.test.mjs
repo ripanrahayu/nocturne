@@ -124,7 +124,8 @@ const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
   ok("settings translate their labels", /t\("settings\.language"\)/.test(src("src/components/SettingsModal.tsx")));
   ok(
     "the answer language follows the interface",
-    /Jawab dalam bahasa Indonesia/.test(src("src/App.tsx")),
+    /Jawab SELALU dalam bahasa Indonesia/.test(src("src/App.tsx")) &&
+      /LANGUAGE RULE/.test(src("src/App.tsx")),
     "translating only the buttons left every reply in English",
   );
 }

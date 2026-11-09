@@ -58,9 +58,24 @@ function titleFor(lang: string, code: string, index: number): string {
     code.match(/<title[^>]*>([^<]{1,60})<\/title>/i)?.[1] ??
     code.match(/^\s*#{1,2}\s+(.{1,60})$/m)?.[1] ??
     code.match(/(?:function|class|def|const|interface|type)\s+([A-Za-z_$][\w$]{1,40})/)?.[1] ??
-    code.match(/<h1[^>]*>([^<]{1,60})<\/h1>/i)?.[1];
+    code.match(/<h1[^>]*>([^<]{1,60})<\/h1>/i)?.[1] ??
+    /*
+      * Three more places a name hides, in order of how much it tells the user.
+      *
+      * Four tabs all reading "Snippet 1" is worse than no titles: the tabs
+      * become indistinguishable and the panel is unusable for picking one. A
+      * document that mentions itself in a comment or a heading always has a
+      * better name than the word "Snippet".
+      */
+    code.match(/<!--\s*([^<>]{3,60}?)\s*-->/)?.[1] ??
+    code.match(/^\s*\/\/\s*([^\n]{3,60})$/m)?.[1] ??
+    code.match(/^\s*\*\s*([^\n]{3,60})$/m)?.[1] ??
+    code.match(/^\s*(?:\.|#)?([A-Za-z][\w-]{2,30})\s*\{/m)?.[1];
 
-  if (title) return title.trim();
+  if (title) {
+    const clean = title.replace(/\s+/g, " ").trim();
+    if (clean) return clean.slice(0, 42);
+  }
   const label = lang && lang !== "text" ? lang.toUpperCase() : "Snippet";
   return `${label} ${index + 1}`;
 }

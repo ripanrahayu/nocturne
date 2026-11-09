@@ -61,7 +61,13 @@ export interface Speaking {
   toggle: (id: string, text: string) => void;
 }
 
-export function useSpeech(lang: string): Speaking {
+/**
+ * `onNoVoice` is called when the device accepts speak() and produces no audio
+ * at all — an empty voice list and a silent engine, which is common on Android
+ * builds without a speech data pack. The caller shows a message; silence is not
+ * an acceptable outcome for a button the user just pressed.
+ */
+export function useSpeech(lang: string, onNoVoice?: () => void): Speaking {
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
   const voice = useRef<SpeechSynthesisVoice | null>(null);
@@ -138,6 +144,17 @@ export function useSpeech(lang: string): Speaking {
       setSpeakingId(id);
       const voiced = voice.current;
       let failed = false;
+      /*
+       * Did any audio actually start?
+       *
+       * Android hands back an empty getVoices() and then accepts speak() in
+       * silence for the rest of the session — no start event, no end, no error.
+       * The button flipped to "stop reading" and nothing was ever heard, which
+       * reads as a broken app rather than a device with no speech data
+       * installed. `spokeAnything` is set by the first utterance that really
+       * starts, so the timeout below can tell "not yet" from "never".
+       */
+      let spokeAnything = false;
       pieces.forEach((piece, i) => {
         const u = new SpeechSynthesisUtterance(piece);
         /*
@@ -153,6 +170,9 @@ export function useSpeech(lang: string): Speaking {
           u.lang = lang;
         }
         u.rate = RATE_VALUE[getSpeechRate()];
+        u.onstart = () => {
+          spokeAnything = true;
+        };
         if (i === pieces.length - 1) {
           // Only the last piece clears the state, otherwise the button would
           // flip back to "read" while the rest is still being spoken.
@@ -173,10 +193,17 @@ export function useSpeech(lang: string): Speaking {
        */
       setTimeout(() => {
         if (failed) return;
-        if (!synth.speaking && !synth.pending && !synth.paused) setSpeakingId(null);
+        if (synth.speaking || synth.pending || synth.paused) return;
+        /*
+         * Nothing is playing and nothing ever started. Say so instead of
+         * quietly resetting: the user needs to know the device has no voice for
+         * this language, and that is a thing they can fix in Android settings.
+         */
+        if (!spokeAnything) onNoVoice?.();
+        setSpeakingId(null);
       }, 2500);
     },
-    [supported, lang],
+    [supported, lang, onNoVoice],
   );
 
   const toggle = useCallback(

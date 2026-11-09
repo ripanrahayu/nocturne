@@ -37,7 +37,10 @@ ok("it stops listening", /wantListening\.current = false;[\s\S]{0,200}?diedAtOnc
 /* The message must tell the user what to actually do. */
 ok("the error names Play Services", /Play Services/.test(d));
 ok("the error says site permission may already be granted", /Izin situs mungkin sudah diberikan|izin situs mungkin sudah/i.test(d));
-ok("the error is in Indonesian", /Mikrofon tidak bisa dibuka/.test(d));
+ok("the error is in Indonesian", /Mikrofon tidak bisa dipakai/.test(d));
+/* And it names the browser, not one brand of it, plus the keyboard escape. */
+ok("the error says browser, not Chrome", /untuk browser di Pengaturan HP/.test(d) && !/untuk Chrome/.test(d));
+ok("the error offers the keyboard mic", /mic keyboard/.test(d));
 
 /* State must not leak between sessions. */
 ok("the abort flag is reset on teardown", /engineAborted\.current = false;/.test(d));

@@ -194,9 +194,13 @@ const riverReply = (text) => async (href) => {
    * Eight controls in a phone-width bar is a bar that wraps or overlaps. What
    * stays is navigation and the one thing you reach for while reading.
    */
-  /* Four controls: drawer, new chat, artifacts, and the overflow. Anything more
-     wraps on a phone, which is how the bar filled up in the first place. */
-  ok("the bar keeps four controls", (topbar.match(/className=\{?[`"]icon-btn/g) || []).length === 4);
+  /*
+   * Three controls now: the drawer, artifacts, and the overflow. The new-chat
+   * button was removed — the sidebar already opens with "Chat baru" as its
+   * first row, and on a phone the top bar is the scarcest space there is.
+   */
+  ok("the bar keeps three controls", (topbar.match(/className=\{?[`"]icon-btn/g) || []).length === 3);
+  ok("and no new-chat button", !/newChat/.test(topbar));
   ok("the overflow menu exists", /className="chat-menu"/.test(topbar));
   ok("copy chat moved into it", /reply\.copyAll/.test(topbar));
   ok("share moved into it", /share\.title/.test(topbar));
@@ -211,8 +215,25 @@ const riverReply = (text) => async (href) => {
   ok("a truncated reply offers Continue", /truncated && !isStreaming && isLast/.test(m));
   ok("only the last reply can continue", /isLast/.test(m));
   const app = src("src/App.tsx");
-  ok("truncation comes from the stop reason", /truncated=\{m\.stopReason === "length"\}/.test(app));
-  ok("continuing tells the model not to repeat", /reply\.continuePrompt/.test(app));
+  /*
+   * Both spellings: Anthropic says "max_tokens", the OpenAI-compatible
+   * endpoints say "length", and nothing normalises them. Testing for only
+   * "length" is why a truncated Anthropic reply had no Continue button.
+   */
+  ok(
+    "truncation accepts either spelling",
+    /m\.stopReason === "max_tokens" \|\| m\.stopReason === "length"/.test(app),
+  );
+  /*
+   * The nudge is now built inline in the two interface languages, and it is
+   * sent as a system aside rather than as a user turn — a Continue that added
+   * a user bubble looked like a new question and restarted the answer.
+   */
+  ok(
+    "continuing tells the model not to repeat",
+    /Jangan mengulang bagian yang sudah ditulis|Do not repeat what was already written/.test(app),
+  );
+  ok("the nudge is not a user turn", !/send\(t\("reply\.continuePrompt"/.test(app));
 }
 
 /* ============================== timestamps =============================== */

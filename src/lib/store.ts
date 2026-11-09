@@ -36,7 +36,7 @@ export const DEFAULT_SETTINGS: Settings = {
   customModel: "",
   systemPrompt: "",
   temperature: 1,
-  maxTokens: 4096,
+  maxTokens: 16000,
   historyLimit: 20,
   streaming: true,
   fontScale: 1,
@@ -443,11 +443,24 @@ export function useConversations(defaultModel: string) {
           s.currentId && list.some((c) => c.id === s.currentId)
             ? s.currentId
             : (list[0]?.id ?? null);
+        /*
+         * Merge presets by id. Never replace the list.
+         *
+         * This used to be `presets && presets.length ? presets : s.presets`,
+         * which threw away anything created since the last push. A user who
+         * had one preset in the cloud and made a second one watched it appear
+         * and then vanish on the next sync, because the server still only knew
+         * about the first. Local wins on conflict: this device is where the
+         * edit just happened.
+         */
+        const merged = new Map<string, PromptPreset>();
+        for (const p of presets ?? []) merged.set(p.id, p);
+        for (const p of s.presets) merged.set(p.id, p);
         return {
           ...s,
           conversations: list.length ? list : s.conversations,
           currentId: keep,
-          presets: presets && presets.length ? presets : s.presets,
+          presets: [...merged.values()],
         };
       });
     },

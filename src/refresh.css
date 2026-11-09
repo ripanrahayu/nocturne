@@ -350,9 +350,19 @@ body {
   color: var(--ink-400);
   box-shadow: none;
 }
+/*
+ * Stop is the same button as Send, while generating.
+ *
+ * It used to be a dark grey box with a white square, which read as a disabled
+ * control half the time and never matched Send when it was active. Same shape,
+ * same ember fill: one button that does the only thing available right now.
+ */
 .send-btn.stop {
-  background: var(--ink-700);
-  color: var(--ink-100);
+  background: var(--ember);
+  color: #1a1206;
+}
+.send-btn.stop:hover {
+  background: color-mix(in srgb, var(--ember) 86%, white);
 }
 
 .disclaimer {
@@ -738,9 +748,19 @@ body {
   flex-direction: column;
 }
 
+/*
+ * The first line was clipped.
+ *
+ * Six pixels of top padding is not enough when the body is the scroll
+ * container: the hero sits flush against the cut edge and its own line box is
+ * partly above it, so "Nocturne" opened looking sliced. Padding on a scroll
+ * container also needs scroll-padding, or focusing anything near the top
+ * scrolls it back under the edge.
+ */
 .about-body {
   overflow-y: auto;
-  padding: 6px 22px 22px;
+  padding: 18px 22px 26px;
+  scroll-padding-top: 18px;
 }
 
 .about-hero {
@@ -1604,6 +1624,12 @@ body {
   min-height: 0;
   overflow: auto;
   border-top: 1px solid var(--line);
+  /*
+   * Every artifact keeps its own frame mounted, so this is a stack, not a
+   * single child. The hidden ones are display:none and take no space, but the
+   * container still has to anchor the visible one at full height.
+   */
+  position: relative;
 }
 
 /* The frame runs model-written code, so it gets no privileges over the app. */
@@ -2497,11 +2523,22 @@ body {
 .reply-meta {
   margin-top: 6px;
 }
+/*
+ * One pill around the whole row.
+ *
+ * The clock had a background and the token and cost numbers next to it did
+ * not, so a single line of metadata looked like two different kinds of thing
+ * crammed together. One background for all of it reads as one fact: how this
+ * reply was produced.
+ */
 .meta-one {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.045);
   font-size: 11px;
   color: var(--ink-500);
   line-height: 1.5;
@@ -2530,9 +2567,19 @@ body {
  * directly beneath the menu and plus buttons and looked like it had slid under
  * them. Push the sheet clear of the bar instead of padding one label.
  */
+/*
+ * Clear of the bar, and above it if they ever touch.
+ *
+ * The centred wordmark sits exactly where the top of this sheet lands, so the
+ * logo showed through as "octurne" beside the panel title. Space alone is
+ * fragile — a shorter screen or a taller status bar brings them back
+ * together — so the sheet also gets its own stacking context above the bar.
+ */
 .usage-modal {
   margin-top: 54px;
   max-height: calc(100dvh - 74px);
+  position: relative;
+  z-index: 60;
 }
 @media (max-width: 520px) {
   .usage-modal {

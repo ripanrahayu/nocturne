@@ -177,7 +177,14 @@ export default function App() {
    * holding their own synthesiser would talk over each other, and the app could
    * not stop a reading it no longer owns.
    */
-  const speech = useSpeech(SPEECH_TAG[getLang()]);
+  /*
+   * A device with no speech data accepts speak() and stays silent forever.
+   * Silence after pressing a button is indistinguishable from a crash, so the
+   * hook reports it and this shows the one instruction that can fix it.
+   */
+  const speech = useSpeech(SPEECH_TAG[getLang()], () =>
+    setToast(t("composer.noVoice")),
+  );
   const [memories, setMemories] = useState<Memory[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   /* The project whose instructions and files apply to the open chat. */
@@ -569,19 +576,103 @@ export default function App() {
     [busy, conversation, settings, store],
   );
 
+  /**
+    * Resume a reply that stopped at the output limit.
+    *
+    * The old version called send(), which added another user message and asked
+    * the model for a fresh answer from that new turn. Tapping Continue did
+    * nothing visible because the model restarted rather than resumed, and the
+    * extra user bubble made it look like a new question.
+    *
+    * A continuation is not a new turn. The request carries the same history
+    * with one instruction appended, and the text that comes back is **appended
+    * to the truncated message**, so the answer reads as one piece when it is
+    * done.
+    */
   const continueReply = useCallback(
-    (messageId: string) => {
+    async (messageId: string) => {
       if (!conversation || busy) return;
       const live = conversation.messages[messageId];
       if (!live || !live.content.trim()) return;
+
+      const convId = conversation.id;
+      const history = pathFromHead(conversation);
+      const answerLang = getLang();
+      const nudge =
+        answerLang === "id"
+          ? "Lanjutkan balasan yang terpotong tadi PERSIS dari karakter terakhir. Jangan mengulang bagian yang sudah ditulis, jangan membuka dengan kalimat pengantar, dan jangan menutup blok kode sebelum selesai."
+          : "Continue the truncated reply EXACTLY from the last character. Do not repeat what was already written, do not add an introduction, and do not close a code block before it is finished.";
+
+      /* The nudge is sent as a system aside, not as a user bubble. */
+      const sysPrompt = [
+        store.conversations.find((c) => c.id === convId)?.systemPrompt || settings.systemPrompt || "",
+        nudge,
+      ]
+        .filter((p) => p.trim())
+        .join("\n\n");
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setBusy(true);
+
+      /* Where the existing text ends. Everything after this is appended. */
+      const baseLength = live.content.length;
+      let extra = "";
+      let coalesceQueued = false;
       /*
-       * A continuation is a normal turn from the same branch, with a nudge that
-       * does not read as new information. Without it some models restart the
-       * answer from the beginning instead of resuming it.
+       * Coalesce writes. appendToMessage on every token would re-render the
+       * whole thread per delta for a reply that is already thousands of
+       * characters long.
        */
-      void send(t("reply.continuePrompt"), []);
+      const flush = () => {
+        if (!coalesceQueued) return;
+        coalesceQueued = false;
+        store.patchConversation(convId, (c) => {
+          const m = c.messages[messageId];
+          if (!m) return {};
+          return {
+            messages: {
+              ...c.messages,
+              [messageId]: { ...m, content: baseLength === 0 ? extra : m.content.slice(0, baseLength) + extra },
+            },
+          };
+        });
+      };
+      const timer = window.setInterval(flush, 90);
+
+      const modelId = store.conversations.find((c) => c.id === convId)?.model ?? defaultModel;
+
+      await streamChat(
+        { settings, model: modelId, systemPrompt: sysPrompt, messages: history, signal: controller.signal },
+        {
+          onDelta: (text) => {
+            extra += text;
+            coalesceQueued = true;
+          },
+          onUsage: (usage) => {
+            store.updateMessage(convId, messageId, { usage });
+          },
+          onDone: (stopReason) => {
+            flush();
+            store.updateMessage(convId, messageId, { stopReason });
+          },
+          onError: (message) => {
+            flush();
+            store.updateMessage(convId, messageId, { error: message });
+          },
+          onGarbled: () => {
+            flush();
+            store.updateMessage(convId, messageId, { error: GARBLED });
+          },
+        },
+      );
+
+      window.clearInterval(timer);
+      flush();
+      abortRef.current = null;
+      setBusy(false);
     },
-    [busy, conversation, send, t],
+    [busy, conversation, defaultModel, settings, store],
   );
 
   /** Editing an old message forks a new branch from its parent. */
@@ -935,10 +1026,14 @@ export default function App() {
           >
             <IconMenu size={18} />
           </button>
-          <button className="icon-btn" onClick={newChat} title={t("app.newChatTitle")}>
-            <IconPlus size={18} />
-          </button>
-
+          {/*
+            * No new-chat button here.
+            *
+            * The sidebar already has "Chat baru" as its first row, and this app
+            * opens on a phone where the top bar is the scarcest space there is.
+            * Two controls for one action made the row look crowded and pushed
+            * Artifacts towards the middle.
+            */}
           {/*
             The app had no name anywhere except the drawer, which is closed most
             of the time on a phone. Centred and compact, so it never competes
@@ -1025,24 +1120,12 @@ export default function App() {
                       {t("app.exportChat")}
                     </button>
                   )}
-                  {conversation && (syncApi.session || true) && (
-                    <button
-                      role="menuitem"
-                      onClick={async () => {
-                        setChatMenuOpen(false);
-                        /*
-                         * Without an account there is still a share, because the
-                         * link reader does not need one — it needs only the row,
-                         * which the proxy holds. Signed out, the local thread is
-                         * written to the same table and the same link works.
-                         */
-                        exportConversation();
-                      }}
-                    >
-                      <IconDownload size={15} />
-                      {t("app.exportMarkdown")}
-                    </button>
-                  )}
+                  {/*
+                    A second "export as Markdown" row lived here. It called the
+                    same function as the one above with a different label, so
+                    the menu offered one action twice — the kind of duplicate
+                    that looks like a feature until someone taps both.
+                  */}
                   {conversation && thread.length > 0 && (
                     <button
                       role="menuitem"
@@ -1123,10 +1206,16 @@ export default function App() {
                     <button
                       key={s.titleKey}
                       className="starter"
-                      onClick={() => {
-                        setDraft(body);
-                        setFillTick((n) => n + 1);
-                      }}
+                      /*
+                       * Goes through setDraftAppend, the one path the composer
+                       * actually listens to.
+                       *
+                       * These cards set the App-level draft and bumped fillTick,
+                       * which worked until the draft moved inside Composer for
+                       * performance. After that App wrote a value nobody read
+                       * and the box stayed empty — the same mistake presets made.
+                       */
+                      onClick={() => setDraftAppend(body)}
                     >
                       <strong>{title}</strong>
                       {body}
@@ -1175,7 +1264,17 @@ export default function App() {
                   onStopSpeak={speech.stop}
                   followUps={suggestions}
                   onFollowUp={(q) => void send(q, [])}
-                  truncated={m.stopReason === "length"}
+                  /*
+                   * Every provider spells this differently and nothing
+                   * normalises it: Anthropic sends "max_tokens", the
+                   * OpenAI-compatible endpoints behind River send "length".
+                   * Testing for only "length" meant the button never rendered
+                   * from an Anthropic truncation — and a truncated reply with no
+                   * way to continue is just a reply that stops.
+                   */
+                  truncated={
+                    m.stopReason === "max_tokens" || m.stopReason === "length"
+                  }
                   onContinue={() => continueReply(m.id)}
                   onSave={onSaveMessage}
                   onSavePreset={onSavePresetMessage}

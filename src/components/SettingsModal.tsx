@@ -296,7 +296,7 @@ export function SettingsModal({
                     </button>
                   ))}
                 </div>
-                <p className="hint">Changes the interface only, not the model's answers.</p>
+                <p className="hint">{t("set.hintLang")}</p>
               </div>
 
               <div className="field">
@@ -319,9 +319,7 @@ export function SettingsModal({
                     </button>
                   ))}
                 </div>
-                <p className="hint">
-                  Auto follows your system setting, including when it changes at sunset.
-                </p>
+                <p className="hint">{t("set.hintTheme")}</p>
               </div>
 
               <div className="field">
@@ -342,7 +340,7 @@ export function SettingsModal({
                     </button>
                   ))}
                 </div>
-                <p className="hint">Applies to replies and your messages, not the whole app.</p>
+                <p className="hint">{t("set.hintFont")}</p>
               </div>
 
               {/*
@@ -426,14 +424,11 @@ export function SettingsModal({
                 <label>{t("set.systemPrompt")}</label>
                 <textarea
                   className="textarea"
-                  placeholder="You are a helpful assistant…"
+                  placeholder={t("set.sysPlaceholder")}
                   value={settings.systemPrompt}
                   onChange={(e) => onChange({ systemPrompt: e.target.value })}
                 />
-                <div className="hint">
-                  Applies to new chats. Existing conversations keep the system prompt they were created
-                  with (editable per chat in the top bar).
-                </div>
+                <div className="hint">{t("set.hintSys")}</div>
               </div>
 
               <div className="field">
@@ -489,13 +484,13 @@ export function SettingsModal({
                   value={settings.historyLimit}
                   onChange={(e) => onChange({ historyLimit: Number(e.target.value) })}
                 >
-                  <option value={4}>Last 4 messages</option>
-                  <option value={10}>Last 10 messages</option>
-                  <option value={20}>Last 20 messages</option>
-                  <option value={50}>Last 50 messages</option>
+                  <option value={4}>{t("set.lastN", { n: 4 })}</option>
+                  <option value={10}>{t("set.lastN", { n: 10 })}</option>
+                  <option value={20}>{t("set.lastN", { n: 20 })}</option>
+                  <option value={50}>{t("set.lastN", { n: 50 })}</option>
                   <option value={0}>{t("set.entireConversation")}</option>
                 </select>
-                <div className="hint">Fewer messages means lower token cost per turn.</div>
+                <div className="hint">{t("set.hintFewer")}</div>
               </div>
 
               <div className="field">
@@ -505,8 +500,8 @@ export function SettingsModal({
                   value={settings.streaming ? "on" : "off"}
                   onChange={(e) => onChange({ streaming: e.target.value === "on" })}
                 >
-                  <option value="on">Enabled (server-sent events)</option>
-                  <option value="off">Disabled (wait for full response)</option>
+                  <option value="on">{t("set.streamOn")}</option>
+                  <option value="off">{t("set.streamOff")}</option>
                 </select>
               </div>
             </>
@@ -575,23 +570,20 @@ export function SettingsModal({
             <>
               <div className="field">
                 <label>{t("set.exportAll")}</label>
-                <div className="hint">
-                  Downloads all conversations and settings as a single JSON file. API keys are included —
-                  keep it somewhere private.
-                </div>
+                <div className="hint">{t("set.hintExport")}</div>
                 <div>
                   <button className="btn ghost" onClick={onExport}>
-                    Export JSON
+                    {t("set.exportJson")}
                   </button>
                 </div>
               </div>
 
               <div className="field">
-                <label>Import</label>
-                <div className="hint">Merge a previously exported file. This replaces current data.</div>
+                <label>{t("set.import")}</label>
+                <div className="hint">{t("set.hintImport")}</div>
                 <div>
                   <label className="btn ghost" style={{ display: "inline-block", cursor: "pointer" }}>
-                    Choose file
+                    {t("set.chooseFile")}
                     <input
                       type="file"
                       accept="application/json"
@@ -608,13 +600,10 @@ export function SettingsModal({
 
               <div className="field">
                 <label>{t("set.erase")}</label>
-                <div className="hint">
-                  Deletes every conversation, key and setting from this browser. There is no undo and no
-                  server copy.
-                </div>
+                <div className="hint">{t("set.hintWipe")}</div>
                 <div>
                   <button className="btn danger" onClick={onWipe}>
-                    Erase everything
+                    {t("set.eraseAll")}
                   </button>
                 </div>
               </div>

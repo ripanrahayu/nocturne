@@ -25,7 +25,11 @@ ok("variable detection hint", document.querySelector(".modal").textContent.inclu
 click(t.byText(".modal .btn", "Create"));
 await wait(250);
 ok("preset listed", text().includes("Code review"));
-ok("preset shows var count", text().includes("2 vars"));
+/* The label is translated now, and Bahasa Indonesia has no plural s. */
+ok("preset shows var count", (() => {
+  const m = text().match(/(\d+)\s*(?:vars?|variabel)/);
+  return !!m && m[1] === "2";
+})());
 
 /* use it — should prompt for variables */
 const useBtn = t.byText(".modal .btn", "Use");

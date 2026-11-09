@@ -139,24 +139,31 @@ export function ArtifactPanel({ blocks, onClose, open = true }: Props) {
       </div>
 
       <div className={`artifacts-body${shown ? " previewing" : ""}`}>
-        {/*
-         * Both views stay mounted and only one is hidden. Swapping the iframe
-         * out on every tab change reloads the document, which throws away its
-         * state: a calculator showed 20 and 15, and came back as 0 and 0 after
-         * one look at the code. Hiding it keeps what the user was doing.
-         */}
-        <iframe
-          /*
-           * No allow-same-origin: the frame gets an opaque origin, so the
-           * document cannot touch this app's storage, cookies or session.
-           * That restriction is the whole reason running it is acceptable.
-           */
-          sandbox="allow-scripts allow-modals allow-popups"
-          srcDoc={previewDocument(active)}
-          title={active.title}
-          className="artifacts-frame"
-          style={shown ? undefined : { display: "none" }}
-        />
+        /*
+         * One iframe per artifact, all mounted, only the active one visible.
+         *
+         * A single iframe whose srcDoc is swapped looks cheaper, but every tab
+         * change reloads the document and the running state dies with it: a
+         * calculator had 50 and 10 in it and came back to 0 and 0 after one
+         * look at another tab. Keeping each document alive is the only way to
+         * preserve what the user typed into it. It also removes the moment
+         * where the old document is still painted underneath the new tab.
+         *
+         * No allow-same-origin: each frame gets an opaque origin, so a
+         * model-written document cannot touch this app's storage, cookies or
+         * session. That restriction is the whole reason running it is
+         * acceptable, and it applies to every frame here.
+         */
+        {artifacts.map((a) => (
+          <iframe
+            key={a.id}
+            sandbox="allow-scripts allow-modals allow-popups"
+            srcDoc={previewDocument(a)}
+            title={a.title}
+            className="artifacts-frame"
+            style={shown && a.id === active.id ? undefined : { display: "none" }}
+          />
+        ))}
         <div className="artifacts-code-wrap" style={shown ? { display: "none" } : undefined}>
           <pre className="artifacts-code">
             <code>

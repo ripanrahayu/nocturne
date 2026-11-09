@@ -75,7 +75,13 @@ const STORE = {
    * srcDoc reloads the document whenever the iframe remounts, so switching to
    * Code and back reset a running demo — 20 and 15 came back as 0 and 0.
    */
-  ok("the preview is hidden, not unmounted", /style=\{shown \? undefined : \{ display: "none" \}\}/.test(p));
+  /*
+   * One frame per artifact now, so the check is that every frame stays mounted
+   * and the inactive ones are hidden. A single frame whose srcDoc was swapped
+   * lost the running state on every tab change.
+   */
+  ok("the preview is hidden, not unmounted", /style=\{shown && a\.id === active\.id \? undefined : \{ display: "none" \}\}/.test(p));
+  ok("every artifact keeps its own frame", /artifacts\.map\(\(a\) => \(/.test(p));
   ok("the code view is hidden the same way", /artifacts-code-wrap/.test(p));
   ok("the iframe is still sandboxed", /sandbox="allow-scripts allow-modals allow-popups"/.test(p));
   /* The comment explains the omission, so only the attribute counts. */
@@ -95,7 +101,12 @@ const STORE = {
   ok("a paused queue is resumed", /synth\.resume\(\)/.test(s));
   /* A voice rejected for its language leaves the strip running forever. */
   ok("the voice decides the language", /u\.lang = voiced\.lang/.test(s));
-  ok("a dropped queue clears the strip", /if \(!synth\.speaking && !synth\.pending && !synth\.paused\)/.test(s));
+  ok(
+    "a dropped queue clears the strip",
+    /if \(synth\.speaking \|\| synth\.pending \|\| synth\.paused\) return;/.test(s),
+  );
+  /* And it must tell the user, not reset in silence. */
+  ok("a device with no voice says so", /onNoVoice\?\.\(\)/.test(s));
 
   const c = src("src/components/Composer.tsx");
   /* Speaking while the mic is live transcribes the reply into the draft. */
@@ -116,7 +127,14 @@ const STORE = {
   ok("the session keeps everything heard", /heardWhole\.current = whole\.trim\(\)/.test(d));
   ok("an unfinalised phrase is still delivered", /const loose = heardWhole\.current;/.test(d));
   ok("each session tracks delivery once", /delivered\.current = true/.test(d));
-  ok("a restart clears it", /delivered\.current = false;\n\s+restartCount\.current = 0;/.test(d));
+  /*
+   * The delivery flag resets per session; the restart counter does not, and
+   * must not — it is what stops a dead engine looping forever.
+   */
+  ok("a restart clears the delivery flag", /delivered\.current = false;/.test(d));
+  /* A new run starts the counter clean; onend must not touch it. */
+  ok("but the counter only resets on a new run", /restartCount\.current = 0;/.test(d));
+  ok("onend does not reset it", !/delivered\.current = false;[^]{0,40}?restartCount\.current = 0;/.test(d));
   ok("a fresh recogniser per session", /const next = build\(\);/.test(d));
 }
 

@@ -121,9 +121,18 @@ const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
    * The order matters: a specific project instruction should beat a general fact
    * remembered months ago.
    */
+  /*
+   * Checked by position, not by the literal array: artifact rules were added
+   * between memory and the language rule, and the order that matters is that
+   * the project brief comes before memory, which comes before the language.
+   */
+  const arr = app.slice(app.indexOf("const sysPrompt = ["), app.indexOf("const sysPrompt = [") + 300);
+  const pos = (name) => arr.indexOf(name);
   ok(
     "project, then memory, then language",
-    /\[projectBrief, memoryBlock\(memories\), language\]/.test(app),
+    pos("projectBrief") > -1 &&
+      pos("memoryBlock") > pos("projectBrief") &&
+      pos("language") > pos("memoryBlock"),
     "order decides which instruction wins",
   );
 }

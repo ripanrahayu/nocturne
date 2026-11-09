@@ -112,7 +112,16 @@ const src = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
   ok("no hook is declared after the early return", !/const \[.*\] = useState/.test(sheetBody.slice(sheetBody.indexOf("if (!open) return null"))));
 
   const api = src("api/river-models.js");
-  ok("the proxy requires a session", /unauthorized/.test(api) && /getUser/.test(api));
+  /*
+   * It verifies the token with a plain fetch to /auth/v1/user, not the Supabase
+   * SDK — that package is not installed for the serverless runtime, and
+   * importing it made every call fail with FUNCTION_INVOCATION_FAILED.
+   */
+  ok(
+    "the proxy requires a session",
+    /unauthorized/.test(api) && /auth\/v1\/user/.test(api),
+  );
+  ok("it does not import the supabase sdk", !/from ["']@supabase/.test(api));
   ok("it keeps the allowlist", /RIVER_ALLOWED_EMAILS/.test(api));
   ok("it caches the list", /CACHE_MS/.test(api));
   ok("it never returns the key", !/river_key|riverKey.*res\.end/.test(api));
@@ -178,11 +187,16 @@ const src = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
    * with no exported reset, and driving the settings UI to change it would be
    * testing the settings screen, not the prompt.
    */
-  const t = await boot({ respond: reply, route: reply, storage: STORE, session: SESSION, narrow: true });
+  /*
+   * `lang: "id"` has to be seeded before boot, not set through setLang()
+   * afterwards: the imported i18n module is a second copy with its own state,
+   * so setLang on it never reached the app.
+   */
+  const t = await boot({
+    respond: reply, route: reply, storage: STORE, session: SESSION, narrow: true, lang: "id",
+  });
   await t.wait(400);
-  const { getLang, setLang } = await import("../.test-build/lib/i18n.js");
-  setLang("id");
-  ok("the language can be switched", getLang() === "id");
+  ok("the language is Indonesian", t.dom.window.localStorage.getItem("nocturne.lang.v1") === "id");
 
   const doc0 = t.dom.window.document;
   const ta0 = doc0.querySelector(".composer textarea");

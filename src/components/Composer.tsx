@@ -135,6 +135,22 @@ export function Composer({
   useEffect(() => {
     if (!appendTick) return;
     setTextValue((cur) => (cur ? `${cur.replace(/\s+$/, "")}\n\n${appendText}` : appendText));
+    /*
+     * Focus and caret as well.
+     *
+     * Only the fill path used to focus. A starter card or a preset put the text
+     * in the box and left the keyboard down, so on a phone it looked as if the
+     * tap had done nothing at all — the box was below the fold and empty from
+     * the user is point of view.
+     */
+    const ta = taRef.current;
+    if (ta) {
+      requestAnimationFrame(() => {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+        ta.scrollTop = ta.scrollHeight;
+      });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appendTick]);
 
@@ -341,6 +357,20 @@ export function Composer({
           >
             <IconSlash size={16} />
           </button>
+          {/*
+            * The token counter and "Enter to send" used to sit here, and on a
+            * phone they wrapped onto two lines next to the send button. Nobody
+            * needs a live token estimate while typing; the context bar at the
+            * top of the thread already warns before the limit. Dropping them
+            * also leaves room to move the microphone to the right, where a
+            * thumb looking for Send already is.
+            */}
+          {nearLimit && (
+            <span className="composer-hint" style={{ color: "var(--ember)" }}>
+              {t("composer.longInput")}
+            </span>
+          )}
+
           <button
             className={`icon-btn mic-btn${dictation.listening ? " live" : ""}`}
             title={
@@ -348,7 +378,7 @@ export function Composer({
                 ? t("composer.stopDictate")
                 : dictation.supported
                   ? t("composer.dictate")
-                  : "Dikte tidak didukung browser ini"
+                  : t("composer.noDictation")
             }
             aria-pressed={dictation.listening}
             onClick={dictation.toggle}
@@ -356,18 +386,6 @@ export function Composer({
           >
             <IconMic size={16} />
           </button>
-
-          <span className="composer-hint">
-            {nearLimit ? (
-              <span style={{ color: "var(--ember)" }}>long input</span>
-            ) : (
-              <>
-                ~{tokenEst} tok
-                {tokenEst > 0 && " · "}
-                 Enter to send
-              </>
-            )}
-          </span>
 
           {busy ? (
             <button className="send-btn stop" onClick={onStop} title="Stop generating">

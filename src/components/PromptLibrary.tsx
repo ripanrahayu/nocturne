@@ -83,7 +83,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
         <div className="modal-head">
           <div className="modal-title">{t("app.promptLibrary")}</div>
           <button className="btn ghost" onClick={startNew} style={{ marginRight: 8 }}>
-            <IconPlus size={13} /> New
+            <IconPlus size={13} /> {t("lib.new")}
           </button>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <IconX size={17} />
@@ -121,9 +121,9 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
                 onChange={(e) => setEditing({ ...editing, body: e.target.value })}
               />
               <div className="hint">
-                Use <code>{"{{variable}}"}</code> for values you fill in each time.{" "}
+                {t("lib.varHint")}{" "}
                 {extractVariables(editing.body).length > 0 && (
-                  <>Detected: {extractVariables(editing.body).map((v) => `{{${v}}}`).join(", ")}</>
+                  <>{t("lib.detected")} {extractVariables(editing.body).map((v) => `{{${v}}}`).join(", ")}</>
                 )}
               </div>
             </div>
@@ -188,7 +188,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
                 <input
                   className="input"
                   style={{ paddingLeft: 33 }}
-                  placeholder="Search presets…"
+                  placeholder={t("lib.search")}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
@@ -198,7 +198,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
               {filtered.length === 0 ? (
                 <div className="hint" style={{ textAlign: "center", padding: "24px 0" }}>
                   {presets.length === 0
-                    ? "No presets yet. Click New, or use “Save as preset” on any message you sent."
+                    ? t("lib.emptyHint")
                     : "Nothing matches that search."}
                 </div>
               ) : (
@@ -218,11 +218,11 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
                         <strong style={{ color: "var(--paper)", fontWeight: 500 }}>{p.name}</strong>
                         {vars.length > 0 && (
                           <span className="hint" style={{ marginLeft: 4 }}>
-                            {vars.length} var{vars.length > 1 ? "s" : ""}
+                            {t("lib.varCount", { n: vars.length })}
                           </span>
                         )}
                         {p.usageCount > 0 && (
-                          <span className="hint">· used {p.usageCount}×</span>
+                          <span className="hint">· {t("lib.used", { n: p.usageCount })}</span>
                         )}
                         <div style={{ marginLeft: "auto", display: "flex", gap: 2 }}>
                           <button
@@ -234,10 +234,10 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
                               }
                             }}
                           >
-                            {copiedId === p.id ? <IconCheck size={12} /> : "Copy"}
+                            {copiedId === p.id ? <IconCheck size={12} /> : t("lib.copy")}
                           </button>
                           <button className="act" onClick={() => setEditing(p)}>
-                            Edit
+                            {t("lib.edit")}
                           </button>
                           <button
                             className="act"
@@ -271,7 +271,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
                       </div>
                       <div style={{ marginTop: 10 }}>
                         <button className="btn primary" onClick={() => beginUse(p)}>
-                          Use
+                          {t("lib.use")}
                         </button>
                       </div>
                     </div>
@@ -293,7 +293,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
               )
             }
           >
-            Export presets
+            {t("lib.exportPresets")}
           </button>
           <button className="btn primary" onClick={onClose}>
             Done

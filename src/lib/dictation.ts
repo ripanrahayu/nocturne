@@ -217,7 +217,10 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
       setInterim("");
       setStatus("");
       if (code === "not-allowed" || code === "service-not-allowed") {
-        setError("Izin mikrofon ditolak. Buka pengaturan situs di browser dan izinkan mikrofon.");
+        setError(
+          "Izin mikrofon ditolak. Buka pengaturan situs di browser dan izinkan mikrofon, " +
+            "atau pakai mic keyboard di kolom pesan.",
+        );
       } else if (code === "network") {
         setError("Dikte butuh koneksi internet di browser ini.");
       } else if (code === "language-not-supported") {
@@ -266,10 +269,17 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
         clearSilence();
         setListening(false);
         setStatus("");
+        /*
+         * Named the browser, not "Chrome": the same failure happens in Kiwi and
+         * anywhere else on Android, because the recogniser is a platform
+         * service, not a Chrome feature. And the honest last line is that the
+         * keyboard has a working microphone even when this API does not.
+         */
         setError(
-          "Mikrofon tidak bisa dibuka untuk dikte. Izin situs mungkin sudah diberikan, " +
-            "tetapi layanan pengenal suara Android belum aktif — cek izin mikrofon untuk Chrome " +
-            "di Pengaturan HP, dan pastikan Google (Play Services) tidak dimatikan.",
+          "Mikrofon tidak bisa dipakai untuk dikte di browser ini. Izin situs mungkin sudah " +
+            "diberikan, tetapi layanan pengenal suara Android belum aktif — cek izin mikrofon " +
+            "untuk browser di Pengaturan HP, dan pastikan Google (Play Services) tidak dimatikan. " +
+            "Sementara itu, pakai mic keyboard di kolom pesan.",
         );
         return;
       }

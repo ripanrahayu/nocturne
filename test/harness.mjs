@@ -3,7 +3,7 @@ import { JSDOM } from "jsdom";
 
 let bootCount = 0;
 
-export async function boot({ respond, storage, route, hash, login, session, narrow } = {}) {
+export async function boot({ respond, storage, route, hash, login, session, narrow, lang } = {}) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: "http://localhost:5173/" + (hash ? "#" + hash : ""),
     pretendToBeVisual: true,
@@ -48,6 +48,17 @@ export async function boot({ respond, storage, route, hash, login, session, narr
   globalThis.URL.revokeObjectURL = () => {};
 
   if (storage) dom.window.localStorage.setItem("nocturne.store.v1", JSON.stringify(storage));
+  /*
+   * The interface language must be set before the app first renders.
+   *
+   * i18n holds the current language in module state and reads it once at
+   * startup. Vite inlines the module into main.js but emits a separate copy in
+   * lib/i18n.js, so calling setLang() on the imported copy from a test changed
+   * a different variable than the one the app reads — the tests that did this
+   * were passing by accident and broke the moment anything depended on them.
+   * Seeding localStorage is the one route both copies agree on.
+   */
+  if (lang) dom.window.localStorage.setItem("nocturne.lang.v1", lang);
 
   /*
    * The app now opens on the login screen. Tests that exercise the workspace
@@ -132,7 +143,19 @@ export async function boot({ respond, storage, route, hash, login, session, narr
       set.call(el, value);
       el.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
     },
+    /**
+     * Fill a textarea the way a person does.
+     *
+     * React keeps its own copy of every controlled field value in
+     * `_valueTracker`. Writing through the prototype setter leaves that copy
+     * stale, and React then decides the input event changed nothing and drops
+     * it — the field looks filled in the DOM while the component state still
+     * holds the old text. Clearing the tracker first is what makes the event
+     * real. Without this, editing a message appeared to do nothing.
+     */
     setArea(el, value) {
+      const tracker = el._valueTracker;
+      if (tracker) tracker.setValue("");
       const set = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set;
       set.call(el, value);
       el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
