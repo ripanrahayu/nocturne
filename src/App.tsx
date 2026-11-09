@@ -860,6 +860,7 @@ export default function App() {
       {settingsOpen && (
         <SettingsModal
           settings={settings}
+          activeModel={conversation?.model}
           onChange={(patch) => {
             // Switching provider must move the conversation onto a model that
             // provider actually serves, otherwise the picker keeps showing a

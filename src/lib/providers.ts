@@ -149,6 +149,31 @@ const VISION_MODELS = new Set([
   "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4",
 ]);
 
+/**
+ * Highest temperature a model still answers coherently at.
+ *
+ * Reasoning-heavy models derail well before the slider's maximum: DeepSeek
+ * V4.1 Flash is documented at 1.5, and past that it starts repeating itself
+ * and drifting between languages — which reads as "garbage answer" rather than
+ * "setting too high". The UI warns above this instead of letting the user find
+ * out from a wasted call.
+ */
+const TEMP_CEILING: Record<string, number> = {
+  "deepseek-ai/DeepSeek-V4.1-Flash": 1.5,
+  "deepseek-ai/DeepSeek-V4.1-Flash-1017": 1.5,
+  "Qwen/Qwen3.8-27B-FP8": 1.5,
+  "moonshotai/Kimi-K3": 1.5,
+  "moonshotai/Kimi-K3.1-Pro": 1.5,
+  "GLM-5.3": 1.5,
+  "zai-org/GLM-5.3-Flash": 1.5,
+  "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4": 1.2,
+};
+
+/** Undefined means the model has no known ceiling; do not guess one. */
+export function safeTemperature(model: string): number | undefined {
+  return TEMP_CEILING[model];
+}
+
 export function supportsVision(model: string): boolean {
   return VISION_MODELS.has(model);
 }

@@ -1,5 +1,5 @@
 /* Nocturne service worker — cache the app shell, never the API calls. */
-const CACHE = "nocturne-v12";
+const CACHE = "nocturne-v13";
 /** Bump CACHE whenever the shell changes so clients drop the old copy. */
 const SHELL = ["/", "/index.html", "/manifest.webmanifest", "/icon.svg"];
 

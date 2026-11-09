@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { safeTemperature } from "../lib/providers";
 import type { ProviderId, Settings } from "../lib/types";
 import { PROVIDERS } from "../lib/providers";
 import { listOllamaModels, listOpenAiModels } from "../lib/api";
@@ -11,11 +12,13 @@ interface Props {
   onExport: () => void;
   onImport: (file: File) => void;
   onWipe: () => void;
+  /** The model the open conversation uses, for model-specific warnings. */
+  activeModel?: string;
 }
 
 type Tab = "provider" | "generation" | "data";
 
-export function SettingsModal({ settings, onChange, onClose, onExport, onImport, onWipe }: Props) {
+export function SettingsModal({ settings, onChange, onClose, onExport, onImport, onWipe, activeModel }: Props) {
   const [tab, setTab] = useState<Tab>("provider");
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [probeMsg, setProbeMsg] = useState<string | null>(null);
@@ -219,6 +222,22 @@ export function SettingsModal({ settings, onChange, onClose, onExport, onImport,
                   />
                   <span className="range-val">{settings.temperature.toFixed(2)}</span>
                 </div>
+                {(() => {
+                  /*
+                   * A temperature past the model's ceiling is the most common
+                   * way to get a reply that repeats itself and drifts between
+                   * languages. It looks like a broken model, so say what it is
+                   * before the call is spent.
+                   */
+                  const ceiling = safeTemperature(activeModel || settings.customModel || "");
+                  if (ceiling === undefined || settings.temperature <= ceiling) return null;
+                  return (
+                    <p className="field-warn">
+                      Above {ceiling} this model starts repeating itself and mixing languages.
+                      Lower it to {ceiling} or below if replies look garbled.
+                    </p>
+                  );
+                })()}
               </div>
 
               <div className="field">
