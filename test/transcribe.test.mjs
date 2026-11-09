@@ -16,6 +16,7 @@ import {
   transcriptionReady,
   transcriptionSettings,
 } from "../.test-build/lib/transcribe.js";
+import { readFileSync } from "node:fs";
 
 let pass = 0;
 const fail = [];
@@ -322,6 +323,32 @@ const ok = (n, c, d = "") =>
 }
 
 /* ------------------------------------------------------------------ shape */
+
+/*
+ * Every provider's host must be allowed by the Content-Security-Policy.
+ *
+ * This is not hypothetical: adding Groq as the default without touching
+ * connect-src would have left the feature failing with a console error and no
+ * visible reason, because the browser refuses the request before it is sent and
+ * nothing in the app can tell the difference between that and being offline.
+ * The two lists live in different files, so only a test can keep them together.
+ */
+{
+  const vercel = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
+  let csp = "";
+  for (const block of vercel.headers ?? []) {
+    for (const h of block.headers ?? []) {
+      if (h.key === "Content-Security-Policy") csp = h.value;
+    }
+  }
+  const connect = (csp.match(/connect-src[^;]*/) ?? [""])[0];
+  ok("a CSP with connect-src exists", connect.length > 0);
+
+  for (const [id, p] of Object.entries(TRANSCRIPTION_PROVIDERS)) {
+    const host = new URL(p.baseUrl).host;
+    ok(`${id}'s host (${host}) is allowed to connect`, connect.includes(host), connect);
+  }
+}
 
 {
   ok("there is more than one provider to choose from", Object.keys(TRANSCRIPTION_PROVIDERS).length >= 2);
