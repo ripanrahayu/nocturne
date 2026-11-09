@@ -10,6 +10,7 @@ import "./refresh.css";
 import "./light.css";
 import { initTheme } from "./lib/theme";
 import { initLang } from "./lib/i18n";
+import { initFontSize } from "./lib/fontsize";
 
 /*
  * Applied before the first render. Doing it inside App would paint one frame of
@@ -18,6 +19,7 @@ import { initLang } from "./lib/i18n";
  */
 initTheme();
 initLang();
+initFontSize();
 
 /*
  * A shared link is a real route: /#/s/<token>. Hash routing rather than a path

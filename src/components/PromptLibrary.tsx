@@ -93,7 +93,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
         {editing ? (
           <div className="modal-body">
             <div className="field">
-              <label>Name</label>
+              <label>{t("lib.promptName")}</label>
               <input
                 className="input"
                 autoFocus
@@ -112,7 +112,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
               />
             </div>
             <div className="field">
-              <label>Prompt body</label>
+              <label>{t("lib.promptBody")}</label>
               <textarea
                 className="textarea"
                 style={{ minHeight: 200 }}

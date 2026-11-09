@@ -1,4 +1,4 @@
-import { SUPABASE_ANON_KEY, SUPABASE_URL, isConfigured } from "./supabase";
+import { SUPABASE_ANON_KEY, SUPABASE_URL, ensureFresh, isConfigured } from "./supabase";
 import type { Session } from "./supabase";
 
 /**
@@ -28,11 +28,22 @@ async function rest<T>(
 ): Promise<T> {
   if (!isConfigured()) throw new FeatureError("Supabase is not configured", 0);
 
+  /*
+   * The access token lives about an hour. Saving a memory from a tab that had
+   * been open longer than that sent an expired token, PostgREST answered 401,
+   * and the row was refused with nothing said — which is exactly what
+   * "Could not save that memory" without a reason looked like from outside.
+   *
+   * The sync layer already refreshed before writing; these calls did not. They
+   * do now, through the same helper.
+   */
+  const fresh = await ensureFresh(session);
+
   const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
     ...init,
     headers: {
       apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${session.access_token}`,
+      Authorization: `Bearer ${fresh.access_token}`,
       "Content-Type": "application/json",
       ...(init.headers as Record<string, string> | undefined),
     },

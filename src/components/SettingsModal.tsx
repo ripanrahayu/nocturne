@@ -3,6 +3,7 @@ import { safeTemperature } from "../lib/providers";
 import { saveTheme, storedTheme, THEME_LABEL, type Theme } from "../lib/theme";
 import { useInstall } from "../lib/install";
 import { getLang, setLang, LANG_LABEL, t, type Lang } from "../lib/i18n";
+import { getFontSize, saveFontSize, type FontSize } from "../lib/fontsize";
 import type { ProviderId, Settings } from "../lib/types";
 import { PROVIDERS } from "../lib/providers";
 import { listOllamaModels, listOpenAiModels } from "../lib/api";
@@ -42,6 +43,7 @@ export function SettingsModal({
 }: Props) {
   const [memoryDraft, setMemoryDraft] = useState("");
   const [tab, setTab] = useState<Tab>("provider");
+  const [fontSize, setFontSize] = useState<FontSize>(getFontSize());
   const [theme, setTheme] = useState<Theme>(() => storedTheme());
   const install = useInstall();
   const [lang, setLangState] = useState<Lang>(() => getLang());
@@ -70,7 +72,7 @@ export function SettingsModal({
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal" role="dialog" aria-modal="true">
         <div className="modal-head">
-          <div className="modal-title">Settings</div>
+          <div className="modal-title">{t("app.settings")}</div>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <IconX size={17} />
           </button>
@@ -79,19 +81,19 @@ export function SettingsModal({
         <div style={{ padding: "14px 18px 0" }}>
           <div className="tabs">
             <button className={`tab${tab === "provider" ? " active" : ""}`} onClick={() => setTab("provider")}>
-              Provider
+              {t("tab.provider")}
             </button>
             <button className={`tab${tab === "generation" ? " active" : ""}`} onClick={() => setTab("generation")}>
-              Generation
+              {t("tab.generation")}
             </button>
             <button className={`tab${tab === "appearance" ? " active" : ""}`} onClick={() => setTab("appearance")}>
-              Appearance
+              {t("tab.appearance")}
             </button>
             <button className={`tab${tab === "memory" ? " active" : ""}`} onClick={() => setTab("memory")}>
-              Memory
+              {t("tab.memory")}
             </button>
             <button className={`tab${tab === "data" ? " active" : ""}`} onClick={() => setTab("data")}>
-              Data
+              {t("tab.data")}
             </button>
           </div>
         </div>
@@ -120,7 +122,7 @@ export function SettingsModal({
 
               {(provider.id === "custom" || provider.id === "ollama") && (
                 <div className="field">
-                  <label>Base URL</label>
+                  <label>{t("set.baseUrl")}</label>
                   <input
                     className="input mono"
                     placeholder={
@@ -178,7 +180,7 @@ export function SettingsModal({
 
               {provider.id === "custom" && (
                 <div className="field">
-                  <label>Model ID</label>
+                  <label>{t("set.modelId")}</label>
                   <input
                     className="input mono"
                     placeholder="e.g. deepseek-ai/DeepSeek-V3 or gpt-4o-mini"
@@ -186,7 +188,7 @@ export function SettingsModal({
                     onChange={(e) => onChange({ customModel: e.target.value })}
                   />
                   <div className="hint">
-                    Exactly as the endpoint spells it. Use <b>Test connection</b> above to list what it
+                    Exactly as the endpoint spells it. Use <b>{t("set.testConnection")}</b> above to list what it
                     offers.
                   </div>
                 </div>
@@ -272,11 +274,32 @@ export function SettingsModal({
                 </p>
               </div>
 
+              <div className="field">
+                <label>{t("set.fontSize")}</label>
+                <div className="theme-choices" role="radiogroup" aria-label="Text size">
+                  {(["small", "medium", "large"] as FontSize[]).map((size) => (
+                    <button
+                      key={size}
+                      role="radio"
+                      aria-checked={fontSize === size}
+                      className={`theme-choice${fontSize === size ? " active" : ""}`}
+                      onClick={() => {
+                        setFontSize(size);
+                        saveFontSize(size);
+                      }}
+                    >
+                      {t(`font.${size}`)}
+                    </button>
+                  ))}
+                </div>
+                <p className="hint">Applies to replies and your messages, not the whole app.</p>
+              </div>
+
               {/* Installing is the difference between a tab you lose and an app. */}
               {install.installed ? (
                 <div className="field">
                   <label>{t("settings.install")}</label>
-                  <p className="hint">Running as an installed app.</p>
+                  <p className="hint">{t("set.installed")}</p>
                 </div>
               ) : install.available ? (
                 <div className="field">
@@ -300,7 +323,7 @@ export function SettingsModal({
           {tab === "generation" && (
             <>
               <div className="field">
-                <label>System prompt</label>
+                <label>{t("set.systemPrompt")}</label>
                 <textarea
                   className="textarea"
                   placeholder="You are a helpful assistant…"
@@ -314,7 +337,7 @@ export function SettingsModal({
               </div>
 
               <div className="field">
-                <label>Temperature</label>
+                <label>{t("set.temperature")}</label>
                 <div className="range-row">
                   <input
                     type="range"
@@ -345,7 +368,7 @@ export function SettingsModal({
               </div>
 
               <div className="field">
-                <label>Max output tokens</label>
+                <label>{t("set.maxTokens")}</label>
                 <div className="range-row">
                   <input
                     type="range"
@@ -360,7 +383,7 @@ export function SettingsModal({
               </div>
 
               <div className="field">
-                <label>History window</label>
+                <label>{t("set.historyWindow")}</label>
                 <select
                   className="select"
                   value={settings.historyLimit}
@@ -370,13 +393,13 @@ export function SettingsModal({
                   <option value={10}>Last 10 messages</option>
                   <option value={20}>Last 20 messages</option>
                   <option value={50}>Last 50 messages</option>
-                  <option value={0}>Entire conversation</option>
+                  <option value={0}>{t("set.entireConversation")}</option>
                 </select>
                 <div className="hint">Fewer messages means lower token cost per turn.</div>
               </div>
 
               <div className="field">
-                <label>Streaming</label>
+                <label>{t("set.streaming")}</label>
                 <select
                   className="select"
                   value={settings.streaming ? "on" : "off"}
@@ -392,7 +415,7 @@ export function SettingsModal({
           {tab === "memory" && (
             <>
               <div className="field">
-                <label>Memory</label>
+                <label>{t("tab.memory")}</label>
                 <p className="hint">
                   Facts added here are prepended to the system prompt of every chat, so the model
                   starts out already knowing them. Each one costs a few tokens on every message, so
@@ -401,7 +424,7 @@ export function SettingsModal({
               </div>
 
               {!signedIn ? (
-                <p className="hint">Sign in to keep memories across devices.</p>
+                <p className="hint">{t("set.memorySignIn")}</p>
               ) : (
                 <>
                   <div className="memory-add">
@@ -430,7 +453,7 @@ export function SettingsModal({
                   </div>
 
                   {memories.length === 0 ? (
-                    <p className="hint">Nothing remembered yet.</p>
+                    <p className="hint">{t("set.memoryEmpty")}</p>
                   ) : (
                     <ul className="memory-list">
                       {memories.map((m) => (
@@ -455,7 +478,7 @@ export function SettingsModal({
           {tab === "data" && (
             <>
               <div className="field">
-                <label>Export everything</label>
+                <label>{t("set.exportAll")}</label>
                 <div className="hint">
                   Downloads all conversations and settings as a single JSON file. API keys are included —
                   keep it somewhere private.
@@ -488,7 +511,7 @@ export function SettingsModal({
               </div>
 
               <div className="field">
-                <label>Erase local data</label>
+                <label>{t("set.erase")}</label>
                 <div className="hint">
                   Deletes every conversation, key and setting from this browser. There is no undo and no
                   server copy.

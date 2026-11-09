@@ -14,7 +14,16 @@ export interface CodeBlock {
 
 export function extractCodeBlocks(md: string): CodeBlock[] {
   const blocks: CodeBlock[] = [];
-  const fence = /```([\w+-]*)\n([\s\S]*?)```/g;
+  /*
+   * Two things this pattern had to learn the hard way:
+   *
+   * - A fence with no language is written as three backticks then a newline, so
+   *   the language group must be optional *including its newline*. Requiring one
+   *   word there skipped every unlabelled block, which is why a reply full of
+   *   plain HTML produced no artifacts at all.
+   * - Models emit CRLF. Allowing only \n left the closing fence unreachable.
+   */
+  const fence = /```[ \t]*([\w+#.-]*)[ \t]*\r?\n([\s\S]*?)```/g;
   let m: RegExpExecArray | null;
   while ((m = fence.exec(md))) blocks.push({ lang: m[1] || "text", code: m[2] });
   return blocks;

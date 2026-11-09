@@ -93,16 +93,16 @@ const phone = await boot({
   narrow: true,
 });
 await phone.wait(600);
-const phoneSelect = phone.dom.window.document.querySelector(".model-pill select");
-const phoneLabel = phoneSelect.options[phoneSelect.selectedIndex]?.textContent ?? "";
+/* The label now lives on the composer trigger, not in a top-bar select. */
+const phoneLabel =
+  phone.dom.window.document.querySelector(".model-trigger-name")?.textContent ?? "";
 
 ok("a narrow screen gets a short label", phoneLabel.length > 0 && phoneLabel.length < 24, phoneLabel);
 ok("the short label still identifies the model", /V4\.1/.test(phoneLabel), phoneLabel);
 ok("it is not truncated with an ellipsis", !/…/.test(phoneLabel), phoneLabel);
 
-const wideSelect = doc.querySelector(".model-pill select");
-const wideLabel = wideSelect.options[wideSelect.selectedIndex]?.textContent ?? "";
-ok("a wide screen keeps the full name", /River/.test(wideLabel), wideLabel);
+const wideLabel = doc.querySelector(".model-trigger-name")?.textContent ?? "";
+ok("a wide screen keeps a readable name", /V4\.1|Flash/.test(wideLabel), wideLabel);
 
 /* ------------ 2. filling the composer must not send it ----------------- */
 

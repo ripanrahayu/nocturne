@@ -124,6 +124,17 @@ export interface ModelInfo {
    * "DeepSeek V4.1 Flas…" is worse than saying less.
    */
   short?: string;
+  /**
+   * One line the picker shows under the name.
+   *
+   * Chosen between models is impossible from a name alone: nobody can tell that
+   * "V4.1 Flash" is the fast cheap one and "Kimi K3.1 Pro" can read images
+   * without looking it up. A short honest phrase is cheaper than a docs page
+   * nobody opens.
+   */
+  note?: string;
+  /** What effort means for this model, shown under the effort choices. */
+  effortHint?: string;
   /** USD per million tokens */
   inputPrice: number;
   outputPrice: number;

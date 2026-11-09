@@ -195,7 +195,9 @@ body {
 }
 
 .assistant-body {
-  font-size: 15.5px;
+  /* One variable, set on <html> by lib/fontsize.ts. Reading size is a preference
+     and the transcript is the only place it should apply. */
+  font-size: var(--read-size, 15.5px);
   line-height: 1.75;
   color: var(--paper);
 }
@@ -1867,4 +1869,337 @@ body {
   margin-top: 32px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
+}
+
+/* A stop control inside the listening strip: the only way out of a session
+   that the engine has forgotten about. */
+.dictation-stop {
+  margin-left: auto;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ember) 45%, transparent);
+  background: color-mix(in srgb, var(--ember) 14%, transparent);
+  color: var(--ember);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dictation-stop:hover {
+  background: color-mix(in srgb, var(--ember) 24%, transparent);
+}
+
+/* ---------------------------------- tabs --------------------------------- */
+
+/*
+ * Five tabs on a 360px phone with `flex: 1` gave each about 60px, so "Data" was
+ * clipped by the modal edge and could not be reached at all — there was no
+ * overflow and no way to scroll. Tabs now keep a readable width and the strip
+ * scrolls sideways under the thumb, which is what a tab bar on a phone is
+ * expected to do.
+ */
+.tabs {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  overscroll-behavior-x: contain;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tab {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-width: max-content;
+}
+
+/*
+ * A soft edge that says "there is more this way" instead of just cutting a word
+ * in half, which reads as a rendering bug.
+ */
+.tabs {
+  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent);
+}
+
+@media (min-width: 620px) {
+  .tabs {
+    flex-wrap: wrap;
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+  .tab {
+    flex: 1 1 auto;
+  }
+}
+
+/* The user's own words follow the same reading size. */
+.user-bubble {
+  font-size: calc(var(--read-size, 15.5px) - 1px);
+}
+
+/* ------------------------- speak and follow-up chips ---------------------- */
+
+.speak-btn.on {
+  color: var(--ember);
+}
+
+.speak-btn.on::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ember) 35%, transparent);
+  animation: speak-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes speak-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.04);
+  }
+}
+
+.followups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 10px;
+}
+
+.followup {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-300);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+  text-align: left;
+}
+
+.followup:hover {
+  color: var(--ink-100);
+  border-color: color-mix(in srgb, var(--ember) 40%, var(--line));
+  background: color-mix(in srgb, var(--ember) 8%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .speak-btn.on::after {
+    animation: none;
+  }
+}
+
+/* ---------------------------- model trigger ------------------------------ */
+
+/*
+ * Lives in the composer row, at thumb height, instead of in the top bar. The
+ * top bar was carrying too much and the model is a thing you change while
+ * typing, not while reading.
+ */
+.model-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 46%;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-300);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.12s, border-color 0.12s, background 0.12s;
+}
+
+.model-trigger:hover {
+  color: var(--ink-100);
+  border-color: color-mix(in srgb, var(--ember) 38%, var(--line));
+  background: color-mix(in srgb, var(--ember) 7%, transparent);
+}
+
+.model-trigger-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-trigger-dot {
+  color: var(--ink-600);
+}
+
+.model-trigger-effort {
+  color: var(--ink-500);
+  white-space: nowrap;
+}
+
+/* ------------------------------- the sheet ------------------------------- */
+
+.sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(2px);
+}
+
+@media (min-width: 620px) {
+  .sheet-scrim {
+    align-items: center;
+  }
+}
+
+.sheet {
+  width: min(100%, 460px);
+  max-height: min(78vh, 640px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--ink-900);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  animation: sheet-in 0.16s ease-out;
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+}
+
+.sheet-mobile {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  width: 100%;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-400);
+}
+
+.sheet-body {
+  padding: 10px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.sheet-group-label {
+  padding: 4px 8px 6px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.sheet-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-200);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sheet-row:hover {
+  background: color-mix(in srgb, var(--ink-100) 6%, transparent);
+}
+
+.sheet-row.active {
+  background: color-mix(in srgb, var(--ember) 10%, transparent);
+  color: var(--paper);
+}
+
+/* A tick, not a radio: the circle-and-dot read as "select an option in a form"
+   rather than "this is the one you are using". */
+.sheet-check {
+  width: 16px;
+  flex-shrink: 0;
+  padding-top: 1px;
+  color: var(--ember);
+}
+
+.sheet-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sheet-name {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.sheet-note {
+  font-size: 11.5px;
+  color: var(--ink-500);
+  line-height: 1.4;
+}
+
+.effort-choices {
+  display: flex;
+  gap: 6px;
+  padding: 0 4px;
+}
+
+.effort-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  justify-content: center;
+  padding: 8px 6px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-300);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.effort-choice.active {
+  border-color: color-mix(in srgb, var(--ember) 45%, var(--line));
+  background: color-mix(in srgb, var(--ember) 12%, transparent);
+  color: var(--ember);
+}
+
+@media (max-width: 480px) {
+  .model-trigger {
+    max-width: 40%;
+    padding: 5px 9px;
+    font-size: 11.5px;
+  }
 }

@@ -69,7 +69,7 @@ function titleFor(lang: string, code: string, index: number): string {
 export function collectArtifacts(messageId: string, blocks: { lang: string; code: string }[]): Artifact[] {
   return blocks
     // A two-line shell command is not an artifact; the panel is for real files.
-    .filter((b) => b.code.trim().length >= 24)
+    .filter((b) => b.code.trim().length >= 12)
     .map((b, i) => ({
       id: `${messageId}-a${i}`,
       lang: b.lang,

@@ -10,6 +10,7 @@ import { AboutModal } from "./components/AboutModal";
 import { LoginScreen } from "./components/LoginScreen";
 import {
   IconArtifact,
+  IconCopy,
   IconDownload,
   IconFolder,
   IconMenu,
@@ -20,7 +21,7 @@ import {
 import { useConversations, uid } from "./lib/store";
 import { PROVIDERS, modelInfo, effortOptions, type EffortLevel } from "./lib/providers";
 import type { Attachment, Message, Settings } from "./lib/types";
-import { downloadFile } from "./lib/utils";
+import { copyText, downloadFile } from "./lib/utils";
 import { streamChat } from "./lib/api";
 import { headAt, pathFromHead } from "./lib/tree";
 import { useSync } from "./lib/sync";
@@ -41,6 +42,9 @@ import {
 import { ArtifactPanel } from "./components/ArtifactPanel";
 import { ProjectsModal } from "./components/ProjectsModal";
 import { ShareModal } from "./components/ShareModal";
+import { ModelSheet } from "./components/ModelSheet";
+import { useSpeech } from "./lib/speech";
+import { followUps } from "./lib/followups";
 
 /**
  * Shown when a model derails mid-answer. The text is discarded rather than
@@ -124,7 +128,14 @@ export default function App() {
   const [sysOpen, setSysOpen] = useState(false);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
+  const [modelSheetOpen, setModelSheetOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  /*
+   * One speech session for the whole app, not one per message. Two replies each
+   * holding their own synthesiser would talk over each other, and the app could
+   * not stop a reading it no longer owns.
+   */
+  const speech = useSpeech(SPEECH_TAG[getLang()]);
   const [memories, setMemories] = useState<Memory[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   /* The project whose instructions and files apply to the open chat. */
@@ -608,6 +619,17 @@ export default function App() {
     };
   }, [syncApi.session?.user.id, conversation?.projectId, projects]);
 
+  /*
+   * Follow-up chips for the last assistant reply only. Older replies keep theirs
+   * in the history but offering them there would suggest the conversation
+   * continues from a message it has already moved past.
+   */
+  const suggestions = useMemo(() => {
+    const last = thread[thread.length - 1];
+    if (!last || last.role !== "assistant" || busy) return [] as string[];
+    return followUps(last.content, getLang()).questions;
+  }, [thread, busy]);
+
   const artifactBlocks = useMemo(
     () =>
       thread
@@ -615,8 +637,10 @@ export default function App() {
         .flatMap((m) =>
           extractCodeBlocks(m.content).map((b) => ({ ...b, messageId: m.id })),
         )
-        // Ignore inline snippets and shell one-liners; the panel is for files.
-        .filter((b) => b.code.trim().length >= 24),
+        // Ignore one-liners; the panel is for files. 24 was too strict: a
+        // three-line SVG or a short HTML fragment is still a thing worth
+        // previewing, and skipping it looked like the button was broken.
+        .filter((b) => b.code.trim().length >= 12),
     [thread],
   );
 
@@ -709,41 +733,7 @@ export default function App() {
             <IconPlus size={18} />
           </button>
 
-          <div className="model-pill">
-            <span
-              className="status-dot"
-              style={{ background: hasKey ? "var(--moss)" : "var(--ember)" }}
-            />
-            <select value={model} onChange={(e) => conversation && store.patchConversation(conversation.id, { model: e.target.value })}>
-              {modelOptions.map((m) => (
-                <option key={m} value={m}>
-                  {narrow ? modelInfo(m).short ?? modelInfo(m).label : modelInfo(m).label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {effortOptions(model) && (
-            <div className="effort-pill" title="How hard the model thinks before answering">
-              <IconSpark size={13} />
-              <select
-                aria-label="Reasoning effort"
-                value={settings.effort?.[model] ?? "medium"}
-                onChange={(e) =>
-                  store.setSettings({
-                    effort: { ...(settings.effort ?? {}), [model]: e.target.value as EffortLevel },
-                  })
-                }
-              >
-                {effortOptions(model)!.map((opt) => (
-                  <option key={opt.level} value={opt.level}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
+          {/* Model and effort moved to the composer; see ModelSheet. */}
           <div className="topbar-spacer" />
 
           <button
@@ -800,6 +790,30 @@ export default function App() {
               <path d="M4 6h16M4 12h10M4 18h13" />
             </svg>
           </button>
+          {conversation && thread.length > 0 && (
+            <button
+              className="icon-btn"
+              title={t("reply.copyAll")}
+              onClick={async () => {
+                /*
+                 * The whole visible thread, as plain text with role labels. The
+                 * point of this button is pasting a conversation somewhere else,
+                 * so it copies what is on screen in reading order — not the
+                 * tree, and not the branches the user is not looking at.
+                 */
+                const text = thread
+                  .map((m) => {
+                    const who = m.role === "user" ? t("app.you") : "Nocturne";
+                    return `${who}:\n${m.content}`;
+                  })
+                  .join("\n\n---\n\n");
+                await copyText(text);
+                showToast(t("reply.copiedAll"));
+              }}
+            >
+              <IconCopy size={17} />
+            </button>
+          )}
           {syncApi.session && conversation && (
             <button className="icon-btn" title="Share" onClick={() => setShareOpen(true)}>
               <IconShare size={17} />
@@ -895,6 +909,11 @@ export default function App() {
                   onEdit={editAndResend}
                   onSwitchBranch={(id) => conversation && store.switchBranch(conversation.id, id)}
                   onDeleteBranch={(id) => conversation && store.deleteBranch(conversation.id, id)}
+                  speaking={speech.speakingId === m.id}
+                  onSpeak={(text) => speech.speak(m.id, text)}
+                  onStopSpeak={speech.stop}
+                  followUps={suggestions}
+                  onFollowUp={(q) => void send(q, [])}
                   onSavePreset={(text) => {
                     const name = text.replace(/\s+/g, " ").trim().slice(0, 42) || "Preset";
                     store.createPreset(name, text);
@@ -907,6 +926,9 @@ export default function App() {
         </div>
 
         <Composer
+          onOpenModel={() => setModelSheetOpen(true)}
+          modelLabel={modelInfo(model).short ?? modelInfo(model).label}
+          effortLabel={effortOptions(model)?.find((o) => o.level === (settings.effort?.[model] ?? "medium"))?.label}
           onSend={send}
           onStop={stop}
           busy={busy}
@@ -923,6 +945,21 @@ export default function App() {
       {artifactsOpen && (
         <ArtifactPanel blocks={artifactBlocks} onClose={() => setArtifactsOpen(false)} />
       )}
+
+      <ModelSheet
+        open={modelSheetOpen}
+        model={model}
+        models={modelOptions}
+        effort={settings.effort?.[model] ?? "medium"}
+        narrow={narrow}
+        onPickModel={(next) => {
+          if (conversation) store.patchConversation(conversation.id, { model: next });
+        }}
+        onPickEffort={(level) => {
+          store.setSettings({ effort: { ...(settings.effort ?? {}), [model]: level } });
+        }}
+        onClose={() => setModelSheetOpen(false)}
+      />
 
       {projectsOpen && syncApi.session && (
         <ProjectsModal
@@ -1066,9 +1103,15 @@ export default function App() {
                 if (!row) return;
                 setMemories((prev) => prev.map((m) => (m.id === optimistic.id ? row : m)));
               })
-              .catch(() => {
+              .catch((err) => {
                 setMemories((prev) => prev.filter((m) => m.id !== optimistic.id));
-                showToast("Could not save that memory");
+                /*
+                 * The reason is shown, not swallowed. "Could not save" alone
+                 * left no way to tell a missing table from an expired session
+                 * from a network drop, and that cost a whole round of guessing.
+                 */
+                const detail = err instanceof Error ? err.message : String(err);
+                showToast(`Memory not saved: ${detail}`);
               });
           }}
           onDeleteMemory={(id) => {
@@ -1078,9 +1121,10 @@ export default function App() {
             setMemories((prev) => prev.filter((m) => m.id !== id));
             // A local-only row has no server copy to remove.
             if (id.startsWith("local-")) return;
-            deleteMemory(session, id).catch(() => {
+            deleteMemory(session, id).catch((err) => {
               if (gone) setMemories((prev) => [gone, ...prev]);
-              showToast("Could not delete that memory");
+              const detail = err instanceof Error ? err.message : String(err);
+              showToast(`Memory not removed: ${detail}`);
             });
           }}
           settings={settings}

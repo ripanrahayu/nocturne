@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Plan } from "../lib/sync";
 import { FREE_LIMIT } from "../lib/sync";
 import { IconX } from "./Icons";
+import { t } from "../lib/i18n";
 
 export interface AccountUI {
   configured: boolean;
@@ -72,7 +73,7 @@ export function AccountModal({
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal" role="dialog" aria-modal="true" style={{ maxWidth: 470 }}>
         <div className="modal-head">
-          <div className="modal-title">{email ? "Account" : "Sign in"}</div>
+          <div className="modal-title">{email ? t("app.account") : t("app.signIn")}</div>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <IconX size={17} />
           </button>
@@ -93,13 +94,13 @@ export function AccountModal({
           ) : email ? (
             <>
               <div className="field">
-                <label>Signed in as</label>
+                <label>{t("acct.signedInAs")}</label>
                 <div className="input" style={{ display: "flex", alignItems: "center" }}>
                   {email}
                 </div>
               </div>
               <div className="field">
-                <label>Plan</label>
+                <label>{t("acct.plan")}</label>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                   <span
                     className="pill"
@@ -108,32 +109,32 @@ export function AccountModal({
                       color: plan.tier === "pro" ? "var(--ember)" : "var(--ink-300)",
                     }}
                   >
-                    {plan.tier === "pro" ? "Pro" : "Free"}
+                    {plan.tier === "pro" ? t("acct.pro") : t("acct.free")}
                   </span>
                   <span className="hint">
                     {plan.tier === "pro"
                       ? plan.until
                         ? `until ${new Date(plan.until).toLocaleDateString()}`
                         : "no expiry"
-                      : `up to ${FREE_LIMIT} synced chats`}
+                      : t("acct.syncedChats")}
                   </span>
                 </div>
               </div>
               <div className="field">
-                <label>Sync</label>
+                <label>{t("app.sync")}</label>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <span className="hint">{syncLabel}</span>
                   <button className="btn ghost" onClick={onSyncNow} style={{ marginLeft: "auto" }}>
-                    Sync now
+                    {t("acct.syncNow")}
                   </button>
                 </div>
               </div>
               <div className="hint" style={{ marginTop: 4 }}>
-                API keys stay on this device and are never uploaded.
+                {t("acct.deviceOnly")}
               </div>
               <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 14 }}>
                 <button className="btn ghost" onClick={onSignOut}>
-                  Sign out
+                  {t("acct.signOut")}
                 </button>
               </div>
             </>

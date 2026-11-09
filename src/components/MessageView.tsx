@@ -7,7 +7,7 @@ import { ProgressiveText } from "./ProgressiveText";
 import { modelInfo } from "../lib/providers";
 import type { Conversation } from "../lib/types";
 import { siblingIndex, siblingsOf } from "../lib/tree";
-import { IconCheck, IconCopy, IconDownload } from "./Icons";
+import { IconCheck, IconCopy, IconDownload, IconSpeak, IconSpeakOff } from "./Icons";
 import { t } from "../lib/i18n";
 
 function UsageBadge({ usage, model }: { usage: Usage; model?: string }) {
@@ -46,6 +46,13 @@ interface Props {
   onSwitchBranch: (siblingId: string) => void;
   onDeleteBranch: (msgId: string) => void;
   onSavePreset: (text: string) => void;
+  /** read this reply aloud; owned by the app so only one reply speaks at a time */
+  speaking?: boolean;
+  onSpeak?: (text: string) => void;
+  onStopSpeak?: () => void;
+  /** suggested next questions, shown under the newest answer only */
+  followUps?: string[];
+  onFollowUp?: (question: string) => void;
 }
 
 export function MessageView({
@@ -59,6 +66,11 @@ export function MessageView({
   onSwitchBranch,
   onDeleteBranch,
   onSavePreset,
+  speaking = false,
+  onSpeak,
+  onStopSpeak,
+  followUps = [],
+  onFollowUp,
 }: Props) {
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -232,11 +244,36 @@ export function MessageView({
       </div>
 
       {!message.error && !editing && !isStreaming && (
+        <>
+        {isLast &&
+          message.role === "assistant" &&
+          !isStreaming &&
+          followUps.length > 0 &&
+          onFollowUp && (
+            <div className="followups" aria-label={t("follow.title")}>
+              {followUps.map((q) => (
+                <button key={q} className="followup" onClick={() => onFollowUp(q)} disabled={busy}>
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
         <div className="msg-actions">
           <button className="act" onClick={copy}>
             {copied ? <IconCheck size={13} /> : <IconCopy size={13} />}
             {copied ? t("reply.copied") : t("reply.copy")}
           </button>
+          {message.role === "assistant" && !isStreaming && (onSpeak || onStopSpeak) && (
+            <button
+              className={`act speak-btn${speaking ? " on" : ""}`}
+              onClick={() => (speaking ? onStopSpeak?.() : onSpeak?.(message.content))}
+              title={speaking ? t("reply.stopSpeak") : t("reply.speak")}
+              aria-pressed={speaking}
+            >
+              {speaking ? <IconSpeakOff size={13} /> : <IconSpeak size={13} />}
+              {speaking ? t("reply.stopSpeak") : t("reply.speak")}
+            </button>
+          )}
           {message.role === "user" && (
             <>
               <button
@@ -246,10 +283,10 @@ export function MessageView({
                   setEditing(true);
                 }}
               >
-                Edit
+                {t("app.edit")}
               </button>
               <button className="act" onClick={() => onSavePreset(message.content)}>
-                Save as preset
+                {t("lib.savePreset")}
               </button>
             </>
           )}
@@ -264,7 +301,7 @@ export function MessageView({
               onClick={() => downloadFile(`response-${message.id}.md`, message.content)}
             >
               <IconDownload size={13} />
-              Export
+              {t("app.export")}
             </button>
           )}
           {hasSiblings && (
@@ -277,6 +314,7 @@ export function MessageView({
             </button>
           )}
         </div>
+        </>
       )}
     </div>
   );

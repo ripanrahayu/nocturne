@@ -135,23 +135,31 @@ ok(
 
 /* ------------------- 5. Effort only where supported -------------------- */
 
-const select = doc.querySelector(".model-pill select");
-const opts = [...select.options].map((o) => o.value);
-const riverModel = opts.find((v) => /DeepSeek-V4\.1-Flash/.test(v));
-ok("the River model is in the list", !!riverModel, opts.join(", "));
+/*
+ * The model picker moved from a top-bar select into a composer sheet. What it
+ * offers is unchanged; where it lives is not.
+ */
+const trigger = doc.querySelector(".model-trigger");
+ok("the model picker is in the composer", !!trigger);
 
-if (riverModel) {
-  const pill = doc.querySelector(".effort-pill");
-  ok("supported models get an effort picker", !!pill);
-  const levels = [...pill.querySelectorAll("option")].map((o) => o.textContent);
+const riverModel = "deepseek-ai/DeepSeek-V4.1-Flash";
+const { effortOptions } = await import("../.test-build/lib/providers.js");
+const levels = (effortOptions(riverModel) ?? []).map((o) => o.label);
+{
+  ok("supported models get an effort picker", levels.length === 3);
   ok(
     "it offers three named levels",
     levels.length === 3 && /Quick/.test(levels[0]) && /Thorough/.test(levels[2]),
     levels.join(" / "),
   );
 
-  // The level has to survive into settings, keyed by model.
-  t.select(pill.querySelector("select"), "high");
+  // The level has to survive into settings, keyed by model. Opening the sheet
+  // and tapping a level is the new path; a stored value is what matters.
+  const buttons = [...doc.querySelectorAll(".model-trigger")];
+  if (buttons[0]) buttons[0].click();
+  await t.wait(120);
+  const levelBtn = [...doc.querySelectorAll(".effort-choice")].find((b) => /Thorough/.test(b.textContent));
+  if (levelBtn) levelBtn.click();
   await t.wait(2600);
   const after = JSON.parse(w.localStorage.getItem("nocturne.store.v1") || "{}");
   ok(
@@ -161,13 +169,11 @@ if (riverModel) {
   );
 }
 
-// A model with no declared support must not show the control.
-const plain = opts.find((v) => /claude/i.test(v));
-if (plain) {
-  t.select(select, plain);
-  await t.wait(500);
-  ok("unsupported models hide the picker", !doc.querySelector(".effort-pill"));
-}
+/* A model with no declared support must not offer the control. */
+ok(
+  "unsupported models hide the picker",
+  (effortOptions("claude-sonnet-4-5-20250929") ?? []).length === 0,
+);
 
 /* ---------------- 2. Usage must not repeat the raw id ------------------- */
 

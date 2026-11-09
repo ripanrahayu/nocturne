@@ -10,6 +10,7 @@ import {
 } from "../lib/features";
 import type { Session } from "../lib/supabase";
 import { IconPlus, IconTrash, IconX } from "./Icons";
+import { t } from "../lib/i18n";
 
 interface Props {
   session: Session;
@@ -49,7 +50,7 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal projects-modal">
         <div className="modal-head">
-          <div className="modal-title">Projects</div>
+          <div className="modal-title">{t("tab.projects")}</div>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <IconX size={16} />
           </button>
@@ -122,11 +123,11 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
 
           <div className="projects-pane">
             {!active ? (
-              <p className="hint">Pick or create a project.</p>
+              <p className="hint">{t("proj.pick")}</p>
             ) : (
               <>
                 <div className="field">
-                  <label>Name</label>
+                  <label>{t("acct.name")}</label>
                   <input
                     defaultValue={active.name}
                     maxLength={80}
@@ -144,7 +145,7 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
                 </div>
 
                 <div className="field">
-                  <label>Instructions</label>
+                  <label>{t("proj.instructions")}</label>
                   <textarea
                     defaultValue={active.instructions}
                     rows={5}
@@ -168,8 +169,8 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
                 </div>
 
                 <div className="field">
-                  <label>Reference files</label>
-                  {files.length === 0 && <p className="hint">No files yet.</p>}
+                  <label>{t("proj.files")}</label>
+                  {files.length === 0 && <p className="hint">{t("proj.noFiles")}</p>}
                   <ul className="memory-list">
                     {files.map((f) => (
                       <li key={f.id}>

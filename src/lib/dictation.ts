@@ -23,6 +23,7 @@ type SpeechRecognitionLike = {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
+  maxAlternatives: number;
   start: () => void;
   stop: () => void;
   abort: () => void;
@@ -66,12 +67,45 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
   const wantListening = useRef(false);
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
+  /*
+   * A guard against the silent hang. If no result of any kind arrives within
+   * this window, the session is dead: an engine that never calls onend would
+   * leave the strip pulsing forever, which is what the user saw.
+   */
+  const stallTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heardAnything = useRef(false);
+
+  const clearStall = () => {
+    if (stallTimer.current) clearTimeout(stallTimer.current);
+    stallTimer.current = null;
+  };
+
+  const armStall = () => {
+    clearStall();
+    stallTimer.current = setTimeout(() => {
+      if (!wantListening.current) return;
+      wantListening.current = false;
+      setListening(false);
+      setInterim("");
+      setError(
+        heardAnything.current
+          ? "Tidak ada suara lagi. Ketuk mikrofon untuk melanjutkan."
+          : "Tidak ada suara terdeteksi. Cek mikrofon dan coba lagi.",
+      );
+      try {
+        rec.current?.abort();
+      } catch {
+        /* already gone */
+      }
+    }, 9000);
+  };
 
   const supported =
     typeof window !== "undefined" && getRecognition() !== null && window.isSecureContext;
 
   const stop = useCallback(() => {
     wantListening.current = false;
+    clearStall();
     setInterim("");
     setListening(false);
     try {
@@ -90,10 +124,20 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
     if (!rec.current) {
       const r = new Ctor();
       r.lang = lang;
-      r.continuous = true;
+      /*
+       * Continuous mode is what made the mic hang on "Mendengarkan…": Chrome on
+       * Android keeps a continuous session open and never marks a result final
+       * while it waits for more speech, so onresult never delivered anything and
+       * onend never fired. One phrase per session, restarted when it ends, is the
+       * arrangement that actually produces text.
+       */
+      r.continuous = false;
       r.interimResults = true;
+      r.maxAlternatives = 1;
 
       r.onresult = (e: any) => {
+        heardAnything.current = true;
+        armStall();
         let pending = "";
         for (let i = e.resultIndex; i < e.results.length; i++) {
           const result = e.results[i];
@@ -130,20 +174,34 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
           setError(`Dikte berhenti: ${code}`);
         }
         wantListening.current = false;
+        clearStall();
         setListening(false);
       };
 
       r.onend = () => {
         setInterim("");
-        // Restart on an automatic end (Safari after a pause) but not on a stop.
+        /*
+         * Restart only while the user still wants to talk, and only after a
+         * breath. Restarting immediately in a loop is what a stuck session looks
+         * like from the outside: the strip stays lit and nothing is transcribed.
+         */
         if (wantListening.current) {
-          try {
-            r.start();
-            return;
-          } catch {
-            /* the engine refused; fall through to stopped */
-          }
+          setTimeout(() => {
+            if (!wantListening.current) return;
+            try {
+              r.start();
+              armStall();
+              return;
+            } catch {
+              /* the engine refused; fall through to stopped */
+            }
+            wantListening.current = false;
+            clearStall();
+            setListening(false);
+          }, 320);
+          return;
         }
+        clearStall();
         setListening(false);
       };
 
@@ -152,7 +210,9 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
 
     try {
       rec.current.start();
+      heardAnything.current = false;
       setListening(true);
+      armStall();
     } catch (err) {
       /*
        * start() throws InvalidStateError when a session is already running —
@@ -199,6 +259,7 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
   useEffect(
     () => () => {
       wantListening.current = false;
+      clearStall();
       try {
         rec.current?.abort();
       } catch {

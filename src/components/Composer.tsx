@@ -26,6 +26,10 @@ interface Props {
   fillTick?: number;
   /** The active model; images are only accepted by some. */
   model?: string;
+  /** Opens the model and effort sheet. */
+  onOpenModel?: () => void;
+  modelLabel?: string;
+  effortLabel?: string;
 }
 
 export function Composer({
@@ -40,6 +44,9 @@ export function Composer({
   onOpenLibrary,
   dictationLang = "id-ID",
   model,
+  onOpenModel,
+  modelLabel,
+  effortLabel,
 }: Props) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -213,6 +220,11 @@ export function Composer({
             </span>
             <span className="dictation-label">Mendengarkan…</span>
             {dictation.interim && <em className="dictation-interim">{dictation.interim}</em>}
+            {/* A visible way out. Before this the strip could pulse forever with
+                no control that would end it. */}
+            <button type="button" className="dictation-stop" onClick={dictation.stop}>
+              Berhenti
+            </button>
           </div>
         )}
 
@@ -223,6 +235,22 @@ export function Composer({
         )}
 
         <div className="composer-row">
+          {onOpenModel && modelLabel && (
+            <button
+              type="button"
+              className="model-trigger"
+              onClick={onOpenModel}
+              title={t("model.sheetTitle")}
+            >
+              <span className="model-trigger-name">{modelLabel}</span>
+              {effortLabel && (
+                <>
+                  <span className="model-trigger-dot">·</span>
+                  <span className="model-trigger-effort">{effortLabel}</span>
+                </>
+              )}
+            </button>
+          )}
           <input
             ref={fileRef}
             type="file"

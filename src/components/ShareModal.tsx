@@ -4,6 +4,7 @@ import type { Conversation } from "../lib/types";
 import type { Session } from "../lib/supabase";
 import { copyText } from "../lib/utils";
 import { IconCheck, IconCopy, IconTrash, IconX } from "./Icons";
+import { t } from "../lib/i18n";
 
 interface Props {
   session: Session;
@@ -66,7 +67,7 @@ export function ShareModal({ session, conversation, messages, onClose }: Props) 
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal">
         <div className="modal-head">
-          <div className="modal-title">Share this chat</div>
+          <div className="modal-title">{t("share.title")}</div>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <IconX size={16} />
           </button>
@@ -79,17 +80,17 @@ export function ShareModal({ session, conversation, messages, onClose }: Props) 
           </p>
 
           <button className="btn primary" disabled={busy || messages.length === 0} onClick={share}>
-            {busy ? "Creating…" : "Create read-only link"}
+            {busy ? "…" : t("share.create")}
           </button>
 
-          {messages.length === 0 && <p className="hint">Nothing to share in an empty chat.</p>}
+          {messages.length === 0 && <p className="hint">{t("share.empty")}</p>}
 
           {error && <p className="projects-error">{error}</p>}
 
           {links.length > 0 && (
             <>
               <div className="field" style={{ marginTop: 16 }}>
-                <label>Links</label>
+                <label>{t("share.links")}</label>
               </div>
               <ul className="memory-list">
                 {links.map((l) => (
@@ -180,8 +181,8 @@ export function SharedView({ token }: { token: string }) {
   if (state.kind === "missing") {
     return (
       <div className="shared-view shared-note">
-        <h1>Link not found</h1>
-        <p>It may have been revoked, or mistyped.</p>
+        <h1>{t("share.notFound")}</h1>
+        <p>{t("share.revoked")}</p>
         <a className="btn primary" href="/">
           Open Nocturne
         </a>
@@ -194,7 +195,7 @@ export function SharedView({ token }: { token: string }) {
       <header className="shared-head">
         <h1>{state.title}</h1>
         <p>
-          Shared from Nocturne · {new Date(state.at).toLocaleDateString()} · read-only
+          {t("share.sharedFrom")} · {new Date(state.at).toLocaleDateString()}
         </p>
       </header>
 

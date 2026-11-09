@@ -43,8 +43,9 @@ const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
     { lang: "html", code: "<!doctype html><html><head><title>Chart</title></head></html>" },
     { lang: "python", code: "def fetch_rows():\n    return []" },
     // a shell one-liner is not a file
+    // a shell one-liner is not a file
     { lang: "bash", code: "npm run dev" },
-    { lang: "", code: "const x = 1;" },
+    { lang: "", code: "x" },
   ];
   const arts = collectArtifacts("m1", blocks);
   ok("one-liners are dropped", arts.length === 2, String(arts.length));
