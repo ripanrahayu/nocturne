@@ -37,10 +37,13 @@ ok("variable form shows two fields", inputs.length === 2, `got ${inputs.length}`
 t.setArea(inputs[0], "TypeScript");
 t.setArea(inputs[1], "const x = 1;");
 await wait(80);
-click(t.byText(".modal .btn", "Insert into composer"));
+const insBtn = t.byText(".modal .btn", "Insert into composer");
+ok("insert button present", !!insBtn, "modal: " + JSON.stringify(document.querySelector(".modal")?.textContent?.slice(0,300)));
+if (insBtn) click(insBtn);
 await wait(250);
 
 const composer = document.querySelector(".composer textarea");
+ok("preset reached the composer at all", !!composer && composer.value.length > 0, JSON.stringify(composer?.value ?? null));
 ok("composer filled from preset", composer.value.includes("Review this TypeScript code"), composer.value.slice(0, 80));
 ok("composer interpolated second var", composer.value.includes("const x = 1;"));
 ok("library closed after insert", !text().includes("Prompt library") || !document.querySelector(".scrim"));
@@ -54,8 +57,13 @@ ok("usage count incremented", saved.presets[0].usageCount === 1, String(saved.pr
 ok("preset body kept template", saved.presets[0].body.includes("{{language}}"));
 
 /* save-as-preset from a sent message */
+console.log("   DIAG msgs=" + document.querySelectorAll(".msg").length +
+  " user=" + document.querySelectorAll(".msg.user").length +
+  " acts=" + JSON.stringify([...document.querySelectorAll(".act")].map((b) => b.textContent.trim())) +
+  " composer=" + JSON.stringify(document.querySelector(".composer textarea")?.value ?? null));
 const saveAct = t.byText(".act", "Save as preset");
-ok("save as preset action on user message", !!saveAct);
+ok("save as preset action on user message", !!saveAct,
+   "acts: " + JSON.stringify([...document.querySelectorAll(".act")].map((b) => b.textContent?.trim())));
 click(saveAct);
 // The store persists on a debounce; 300ms raced it about one run in three.
 await wait(1100);

@@ -114,6 +114,34 @@ if (navigator.permissions && navigator.permissions.query) {
 let rec = null;
 let want = false;
 
+/*
+ * Run on every press, before the recogniser starts. The earlier placement sat
+ * at top level and never executed, so no log ever showed it.
+ */
+function probeMic() {
+/*
+   * The log so far shows onstart and then "aborted" within 40 ms, with no
+   * onaudiostart. That is not our abort — our only abort is the Stop button.
+   * Either the engine refused the audio, or Chrome can capture audio fine and
+   * only speech recognition is unavailable. getUserMedia separates the two:
+   * if it succeeds, the microphone and the permission are good and the
+   * recogniser is the broken part.
+   */
+  log("--- uji mikrofon langsung (getUserMedia) ---");
+  navigator.mediaDevices.getUserMedia({ audio: true })
+    .then((stream) => {
+      const track = stream.getAudioTracks()[0];
+      log("getUserMedia: BERHASIL", "ok");
+      log("   label: " + (track && track.label ? track.label : "(kosong)"));
+      log("   readyState: " + (track ? track.readyState : "?"));
+      log("Mikrofon bisa direkam. Yang gagal adalah mesin pengenal suara, bukan izin.");
+      setTimeout(() => stream.getTracks().forEach((t) => t.stop()), 1500);
+    })
+    .catch((err) => {
+      log("getUserMedia GAGAL: " + err.name + " — " + err.message, "bad");
+    });
+}
+
 function build(lang) {
   const r = new SR();
   r.lang = lang;
@@ -175,6 +203,12 @@ function start(useLang) {
   goBtn.disabled = true;
   stopBtn.disabled = false;
   log("--- mulai, lang=" + lang + " ---");
+  /*
+   * Ask for the microphone the plain way before asking the recogniser to.
+   * If this succeeds, permission and hardware are fine and only the recogniser
+   * is broken. If it fails, nothing a web page can do would help.
+   */
+  probeMic();
   rec = build(lang);
   try {
     rec.start();

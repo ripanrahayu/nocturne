@@ -81,6 +81,12 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
   /* True once the current session has handed text to the composer. */
   const delivered = useRef(false);
   const restartCount = useRef(0);
+  /* When the current session opened, to tell a dead engine from a quiet room. */
+  const sessionStart = useRef(0);
+  /* True once the engine reported capturing audio at all. */
+  const gotAudio = useRef(false);
+  /* Set when the engine cancels the session itself, not when we do. */
+  const engineAborted = useRef(false);
 
   const clearSilence = () => {
     if (silenceTimer.current) clearTimeout(silenceTimer.current);
@@ -113,6 +119,7 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
 
   const teardown = () => {
     clearSilence();
+    engineAborted.current = false;
     try {
       rec.current?.abort();
     } catch {
@@ -132,6 +139,7 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
     r.maxAlternatives = 1;
 
     r.onstart = () => {
+      sessionStart.current = Date.now();
       setStatus("Mendengarkan…");
       armSilence();
     };
@@ -142,6 +150,7 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
      * user is mid-sentence and the engine simply has not finalised anything yet.
      */
     r.onaudiostart = () => {
+      gotAudio.current = true;
       setStatus("Mendengarkan…");
       armSilence();
     };
@@ -187,7 +196,17 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
        * occurrence — the silence guard already covers the persistent case.
        * "aborted" is us hanging up.
        */
-      if (code === "aborted") return;
+      /*
+       * "aborted" used to be ignored outright, on the assumption it only ever
+       * came from our own abort(). A device log proved otherwise: the engine
+       * reported aborted on its own, 40 ms in, before we asked for anything.
+       * Note it and let onend decide, because onend is where a dead engine is
+       * told apart from a quiet room.
+       */
+      if (code === "aborted") {
+        engineAborted.current = true;
+        return;
+      }
       if (code === "no-speech") {
         setStatus("Belum ada suara…");
         return;
@@ -232,6 +251,29 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
        * The engine ended a phrase. Start a fresh one on a *new* object — see
        * note 3 at the top of the file.
        */
+      /*
+       * A session that ends within 300 ms without ever reporting audio is not a
+       * quiet room: the engine was refused the microphone. Restarting it can
+       * only repeat the same refusal, so stop and say so instead of spinning.
+       * This is what a device log showed: onstart, then "aborted" 40 ms later,
+       * twenty-four times, with no onaudiostart ever.
+       */
+      const diedAtOnce =
+        !gotAudio.current &&
+        (engineAborted.current || (sessionStart.current > 0 && Date.now() - sessionStart.current < 300));
+      if (diedAtOnce) {
+        wantListening.current = false;
+        clearSilence();
+        setListening(false);
+        setStatus("");
+        setError(
+          "Mikrofon tidak bisa dibuka untuk dikte. Izin situs mungkin sudah diberikan, " +
+            "tetapi layanan pengenal suara Android belum aktif — cek izin mikrofon untuk Chrome " +
+            "di Pengaturan HP, dan pastikan Google (Play Services) tidak dimatikan.",
+        );
+        return;
+      }
+
       restartCount.current += 1;
       if (restartCount.current > 40) {
         // A restart loop that never produces a result is a dead engine, not a
@@ -247,6 +289,8 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
       // A restarted session starts clean; otherwise the first phrase is never sent.
       heardWhole.current = "";
       delivered.current = false;
+      gotAudio.current = false;
+      sessionStart.current = 0;
       setTimeout(() => {
         if (!wantListening.current) return;
         const next = build();
@@ -287,6 +331,9 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
     heardAnything.current = false;
     heardWhole.current = "";
     delivered.current = false;
+    gotAudio.current = false;
+    engineAborted.current = false;
+    sessionStart.current = 0;
     restartCount.current = 0;
     wantListening.current = true;
 

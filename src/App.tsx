@@ -151,10 +151,15 @@ export default function App() {
    * whatever the user has typed since.
    */
   const [appendTick, setAppendTick] = useState(0);
+  /*
+   * Append, and nothing else. This used to bump fillTick as well, and the two
+   * composer effects raced: append wrote the preset into the box, then fill
+   * overwrote it from a draft prop that had not re-rendered yet. The result was
+   * an empty composer and a preset that silently went nowhere.
+   */
   const setDraftAppend = (text: string) => {
     setDraft(text);
     setAppendTick((n) => n + 1);
-    setFillTick((n) => n + 1);
   };
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -1320,8 +1325,13 @@ export default function App() {
           onUpdate={store.updatePreset}
           onDelete={store.deletePreset}
           onUse={(text, presetId) => {
+            /*
+             * Append only. Bumping fillTick as well made the two composer
+             * effects fight: the append landed, then the fill overwrote it with
+             * a draft prop that had not re-rendered yet, and the preset
+             * disappeared from the box.
+             */
             setDraftAppend(text);
-            setFillTick((n) => n + 1);
             setPendingPresetId(presetId);
           }}
           onClose={() => setLibraryOpen(false)}
