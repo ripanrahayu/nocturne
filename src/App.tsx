@@ -10,14 +10,22 @@ import { AboutModal } from "./components/AboutModal";
 import { LoginScreen } from "./components/LoginScreen";
 import {
   IconArtifact,
+  IconChart,
   IconCopy,
   IconDownload,
   IconFolder,
+  IconGear,
   IconMenu,
+  IconMore,
+  IconPencil,
+  IconPin,
   IconPlus,
   IconShare,
   IconSpark,
+  IconUser,
 } from "./components/Icons";
+import { SavedModal } from "./components/SavedModal";
+import { markdownFilename, toMarkdown } from "./lib/exportmd";
 import { useConversations, uid } from "./lib/store";
 import { PROVIDERS, modelInfo, effortOptions, type EffortLevel } from "./lib/providers";
 import type { Attachment, Message, Settings } from "./lib/types";
@@ -115,7 +123,7 @@ export default function App() {
   const lang = getLang();
   const store = useConversations(defaultModel);
   const narrow = useNarrow();
-  const { conversation, settings, thread } = store;
+  const { conversation, settings, thread, saved: savedMessages } = store;
 
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 820);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -129,6 +137,8 @@ export default function App() {
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
+  const [chatMenuOpen, setChatMenuOpen] = useState(false);
+  const [savedOpen, setSavedOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   /*
    * One speech session for the whole app, not one per message. Two replies each
@@ -426,6 +436,21 @@ export default function App() {
     [busy, conversation, settings, store],
   );
 
+  const continueReply = useCallback(
+    (messageId: string) => {
+      if (!conversation || busy) return;
+      const live = conversation.messages[messageId];
+      if (!live || !live.content.trim()) return;
+      /*
+       * A continuation is a normal turn from the same branch, with a nudge that
+       * does not read as new information. Without it some models restart the
+       * answer from the beginning instead of resuming it.
+       */
+      void send(t("reply.continuePrompt"), []);
+    },
+    [busy, conversation, send, t],
+  );
+
   /** Editing an old message forks a new branch from its parent. */
   const editAndResend = useCallback(
     (msg: Message, newText: string) => {
@@ -490,18 +515,23 @@ export default function App() {
 
   /* ------------------------------ actions ------------------------------ */
 
+  /**
+   * The conversation as a Markdown file.
+   *
+   * One code path for every way of exporting, so the file on disk is the same
+   * whether it came from the menu or from a keyboard shortcut.
+   */
   const exportConversation = () => {
     if (!conversation) return;
-    const md = [
-      `# ${conversation.title}`,
-      `_${new Date(conversation.createdAt).toLocaleString()} · ${modelInfo(conversation.model).label}_`,
-      "",
-      ...thread.map((m) =>
-        m.role === "user" ? `## You\n\n${m.content}\n` : `## Assistant\n\n${m.content}\n`,
-      ),
-    ].join("\n");
-    downloadFile(`${conversation.title.replace(/[^\w\- ]+/g, "").trim() || "chat"}.md`, md);
-    showToast("Exported as Markdown");
+    const md = toMarkdown(thread, {
+      title: conversation.title,
+      model: modelInfo(conversation.model).label,
+      createdAt: conversation.createdAt,
+      youLabel: t("app.you"),
+      timestamps: true,
+    });
+    downloadFile(markdownFilename(conversation.title), md);
+    showToast(t("app.exported"));
   };
 
   const exportAll = () => {
@@ -726,141 +756,171 @@ export default function App() {
 
       <main className="main">
         <div className="topbar">
-          <button className="icon-btn" onClick={() => setSidebarOpen((v) => !v)} title="Toggle sidebar">
+          <button
+            className="icon-btn"
+            onClick={() => setSidebarOpen((v) => !v)}
+            title={t("app.toggleSidebar")}
+          >
             <IconMenu size={18} />
           </button>
-          <button className="icon-btn" onClick={newChat} title="New chat (⌘/Ctrl+Shift+O)">
+          <button className="icon-btn" onClick={newChat} title={t("app.newChatTitle")}>
             <IconPlus size={18} />
           </button>
 
-          {/* Model and effort moved to the composer; see ModelSheet. */}
           <div className="topbar-spacer" />
 
-          <button
-            className={`sync-pill${syncApi.sync === "error" || syncApi.sync === "offline" ? " warn" : ""}`}
-            onClick={() => setAccountOpen(true)}
-            title={
-              syncApi.configured
-                ? syncApi.session
-                  ? `Signed in as ${syncApi.session.user.email ?? "you"}`
-                  : "Sign in to sync across devices"
-                : "Sync is not configured — chats stay on this device"
-            }
-          >
-            <span
-              className="status-dot"
-              style={{
-                background: !syncApi.configured
-                  ? "var(--ink-500)"
-                  : syncApi.sync === "syncing"
-                    ? "var(--ember)"
-                    : syncApi.sync === "synced"
-                      ? "var(--moss)"
-                      : syncApi.sync === "offline" || syncApi.sync === "error"
-                        ? "var(--ember)"
-                        : "var(--ink-400)",
-              }}
-            />
-            <span className="sync-label">
-              {!syncApi.configured
-                ? "Local"
-                : !syncApi.session
-                  ? "Sign in"
-                  : syncApi.sync === "syncing"
-                    ? "Syncing…"
-                    : syncApi.sync === "synced"
-                      ? "Synced"
-                      : syncApi.sync === "offline"
-                        ? "Offline"
-                        : syncApi.plan.tier === "pro"
-                          ? "Pro"
-                          : "Synced"}
-            </span>
-          </button>
-
-          <button className="icon-btn" onClick={() => setLibraryOpen(true)} title={`${t("app.promptLibrary")} (⌘/Ctrl+Shift+P)`}>
-            <IconSpark size={17} />
-          </button>
-          <button
-            className={`icon-btn${activeSysPrompt ? " on" : ""}`}
-            title={activeSysPrompt ? "Edit system prompt" : "Add a system prompt"}
-            onClick={() => setSysOpen(true)}
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-              <path d="M4 6h16M4 12h10M4 18h13" />
-            </svg>
-          </button>
-          {conversation && thread.length > 0 && (
-            <button
-              className="icon-btn"
-              title={t("reply.copyAll")}
-              onClick={async () => {
-                /*
-                 * The whole visible thread, as plain text with role labels. The
-                 * point of this button is pasting a conversation somewhere else,
-                 * so it copies what is on screen in reading order — not the
-                 * tree, and not the branches the user is not looking at.
-                 */
-                const text = thread
-                  .map((m) => {
-                    const who = m.role === "user" ? t("app.you") : "Nocturne";
-                    return `${who}:\n${m.content}`;
-                  })
-                  .join("\n\n---\n\n");
-                await copyText(text);
-                showToast(t("reply.copiedAll"));
-              }}
-            >
-              <IconCopy size={17} />
-            </button>
-          )}
-          {syncApi.session && conversation && (
-            <button className="icon-btn" title="Share" onClick={() => setShareOpen(true)}>
-              <IconShare size={17} />
-            </button>
-          )}
-          {syncApi.session && (
-            <button
-              className={`icon-btn${projects.length ? " artifact-btn" : ""}`}
-              title="Projects"
-              onClick={() => setProjectsOpen(true)}
-            >
-              <IconFolder size={17} />
-            </button>
-          )}
-          {projects.length > 0 && conversation && (
-            <div className="project-pill" title="Project">
-              <select
-                aria-label="Project"
-                value={conversation.projectId ?? ""}
-                onChange={(e) => {
-                  const id = e.target.value || undefined;
-                  store.patchConversation(conversation.id, { projectId: id });
-                }}
-              >
-                <option value="">No project</option>
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          {/*
+            Artifacts keeps its own button because it is the one thing you reach
+            for while reading, and it needs the count visible.
+          */}
           {artifactBlocks.length > 0 && (
             <button
               className={`icon-btn artifact-btn${artifactsOpen ? " active" : ""}`}
               onClick={() => setArtifactsOpen((v) => !v)}
-              title="Artifacts"
+              title={t("app.artifacts")}
               aria-pressed={artifactsOpen}
             >
               <IconArtifact size={17} />
               <span className="artifact-count">{artifactBlocks.length}</span>
             </button>
           )}
-          <button className="icon-btn" onClick={exportConversation} title={t("app.exportChat")}>
-            <IconDownload size={17} />
-          </button>
+
+          <div className="chat-menu">
+            <button
+              className={`icon-btn${chatMenuOpen ? " active" : ""}`}
+              onClick={() => setChatMenuOpen((v) => !v)}
+              title="More"
+              aria-haspopup="menu"
+              aria-expanded={chatMenuOpen}
+            >
+              <IconMore size={18} />
+            </button>
+
+            {chatMenuOpen && (
+              <>
+                {/* Clicking anywhere else closes it; a menu you cannot dismiss
+                    without finding the button again is a trap. */}
+                <div className="chat-menu-away" onClick={() => setChatMenuOpen(false)} />
+                <div className="chat-menu-list" role="menu">
+                  {conversation && thread.length > 0 && (
+                    <button
+                      role="menuitem"
+                      onClick={async () => {
+                        setChatMenuOpen(false);
+                        const text = thread
+                          .map((m) => {
+                            const who = m.role === "user" ? t("app.you") : "Nocturne";
+                            return `${who}:\n${m.content}`;
+                          })
+                          .join("\n\n---\n\n");
+                        await copyText(text);
+                        showToast(t("reply.copiedAll"));
+                      }}
+                    >
+                      <IconCopy size={15} />
+                      {t("reply.copyAll")}
+                    </button>
+                  )}
+                  {conversation && (
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setChatMenuOpen(false);
+                        setSysOpen(true);
+                      }}
+                    >
+                      <IconPencil size={15} />
+                      {activeSysPrompt ? t("app.editSystemPrompt") : t("app.addSystemPrompt")}
+                    </button>
+                  )}
+                  {conversation && thread.length > 0 && (
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setChatMenuOpen(false);
+                        exportConversation();
+                      }}
+                    >
+                      <IconDownload size={15} />
+                      {t("app.exportChat")}
+                    </button>
+                  )}
+                  {conversation && (syncApi.session || true) && (
+                    <button
+                      role="menuitem"
+                      onClick={async () => {
+                        setChatMenuOpen(false);
+                        /*
+                         * Without an account there is still a share, because the
+                         * link reader does not need one — it needs only the row,
+                         * which the proxy holds. Signed out, the local thread is
+                         * written to the same table and the same link works.
+                         */
+                        exportConversation();
+                      }}
+                    >
+                      <IconDownload size={15} />
+                      {t("app.exportMarkdown")}
+                    </button>
+                  )}
+                  {conversation && thread.length > 0 && (
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setChatMenuOpen(false);
+                        setShareOpen(true);
+                      }}
+                    >
+                      <IconShare size={15} />
+                      {t("share.title")}
+                    </button>
+                  )}
+                  {savedMessages.length > 0 && (
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setChatMenuOpen(false);
+                        setSavedOpen(true);
+                      }}
+                    >
+                      <IconPin size={15} />
+                      {t("saved.title")} ({savedMessages.length})
+                    </button>
+                  )}
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      setChatMenuOpen(false);
+                      setAccountOpen(true);
+                    }}
+                  >
+                    <IconUser size={15} />
+                    {syncApi.session ? t("app.account") : t("app.signIn")}
+                  </button>
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      setChatMenuOpen(false);
+                      setSettingsOpen(true);
+                    }}
+                  >
+                    <IconGear size={15} />
+                    {t("app.settings")}
+                  </button>
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      setChatMenuOpen(false);
+                      setUsageOpen(true);
+                    }}
+                  >
+                    <IconChart size={15} />
+                    {t("app.usage")}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="scroller" ref={scrollRef}>
@@ -914,7 +974,13 @@ export default function App() {
                   onStopSpeak={speech.stop}
                   followUps={suggestions}
                   onFollowUp={(q) => void send(q, [])}
-                  onSavePreset={(text) => {
+                  truncated={m.stopReason === "length"}
+                  onContinue={() => continueReply(m.id)}
+                  onSave={(m) => {
+                    store.saveMessage(m, conversation?.title ?? "");
+                    showToast(t("saved.saved"));
+                  }}
+                onSavePreset={(text) => {
                     const name = text.replace(/\s+/g, " ").trim().slice(0, 42) || "Preset";
                     store.createPreset(name, text);
                     showToast(t("app.savedToLibrary"));
@@ -973,6 +1039,18 @@ export default function App() {
           }}
         />
       )}
+
+        {savedOpen && (
+          <SavedModal
+            items={savedMessages}
+            onClose={() => setSavedOpen(false)}
+            onDelete={store.deleteSaved}
+            onOpen={(id) => {
+              setSavedOpen(false);
+              if (store.conversations.some((c) => c.id === id)) store.selectConversation(id);
+            }}
+          />
+        )}
 
       {shareOpen && syncApi.session && conversation && (
         <ShareModal

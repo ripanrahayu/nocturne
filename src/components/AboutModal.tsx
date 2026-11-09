@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { IconX } from "./Icons";
 
 /**
@@ -29,7 +30,7 @@ export function AboutModal({
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal about" role="dialog" aria-modal="true" aria-label="About Nocturne">
         <div className="modal-head">
-          <div className="modal-title">About</div>
+          <div className="modal-title">{t("about.title")}</div>
           <button className="icon-btn" onClick={onClose} aria-label="Close">
             <IconX size={17} />
           </button>
@@ -52,7 +53,7 @@ export function AboutModal({
           </p>
 
           <section className="about-section">
-            <h3>Where your data goes</h3>
+            <h3>{t("about.whereData")}</h3>
             <ul className="about-list">
               <li>
                 <strong>Stays on this device.</strong> Conversations, prompts and API keys live in
@@ -74,18 +75,18 @@ export function AboutModal({
           </section>
 
           <section className="about-section">
-            <h3>Right now</h3>
+            <h3>{t("about.now")}</h3>
             <dl className="about-facts">
               <div>
-                <dt>Provider</dt>
+                <dt>{t("about.provider")}</dt>
                 <dd>{providerLabel}</dd>
               </div>
               <div>
-                <dt>Model</dt>
+                <dt>{t("about.model")}</dt>
                 <dd>{modelLabel}</dd>
               </div>
               <div>
-                <dt>Account</dt>
+                <dt>{t("about.account")}</dt>
                 <dd>{signedInEmail ?? "Not signed in"}</dd>
               </div>
             </dl>

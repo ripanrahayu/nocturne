@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { RATE_VALUE, getSpeechRate, getVoiceURI } from "./voice";
 
 /**
  * Reading a reply aloud through the browser's own speech synthesis.
@@ -74,9 +75,18 @@ export function useSpeech(lang: string): Speaking {
     if (!supported) return;
     const pick = () => {
       const all = window.speechSynthesis.getVoices();
+      /*
+       * A voice the user chose by hand beats anything we would have guessed, but
+       * only while that voice still exists — browsers drop and reinstall voice
+       * packs, and a stored URI that resolves to nothing would leave the reply
+       * silent rather than wrong-sounding. Falling through to the language match
+       * is the safer failure.
+       */
+      const chosen = getVoiceURI();
+      const preferred = chosen ? all.find((v) => v.voiceURI === chosen) : undefined;
       const exact = all.find((v) => v.lang.replace("_", "-") === lang);
       const loose = all.find((v) => v.lang.replace("_", "-").startsWith(lang.slice(0, 2)));
-      voice.current = exact ?? loose ?? null;
+      voice.current = preferred ?? exact ?? loose ?? null;
     };
     pick();
     window.speechSynthesis.addEventListener("voiceschanged", pick);
@@ -106,7 +116,7 @@ export function useSpeech(lang: string): Speaking {
         const u = new SpeechSynthesisUtterance(piece);
         if (voiced) u.voice = voiced;
         u.lang = voiced?.lang ?? lang;
-        u.rate = 1;
+        u.rate = RATE_VALUE[getSpeechRate()];
         if (i === pieces.length - 1) {
           // Only the last piece clears the state, otherwise the button would
           // flip back to "read" while the rest is still being spoken.

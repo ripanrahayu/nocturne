@@ -7,7 +7,15 @@ import { ProgressiveText } from "./ProgressiveText";
 import { modelInfo } from "../lib/providers";
 import type { Conversation } from "../lib/types";
 import { siblingIndex, siblingsOf } from "../lib/tree";
-import { IconCheck, IconCopy, IconDownload, IconSpeak, IconSpeakOff } from "./Icons";
+import {
+  IconArrowDown,
+  IconCheck,
+  IconCopy,
+  IconDownload,
+  IconPin,
+  IconSpeak,
+  IconSpeakOff,
+} from "./Icons";
 import { t } from "../lib/i18n";
 
 function UsageBadge({ usage, model }: { usage: Usage; model?: string }) {
@@ -52,6 +60,11 @@ interface Props {
   onStopSpeak?: () => void;
   /** suggested next questions, shown under the newest answer only */
   followUps?: string[];
+  /** Save this message out of the transcript. */
+  onSave?: (m: { id: string; role: "user" | "assistant"; content: string }) => void;
+  /** The reply hit the token ceiling and can be picked up where it stopped. */
+  truncated?: boolean;
+  onContinue?: () => void;
   onFollowUp?: (question: string) => void;
 }
 
@@ -71,6 +84,9 @@ export function MessageView({
   onStopSpeak,
   followUps = [],
   onFollowUp,
+  onSave,
+  truncated = false,
+  onContinue,
 }: Props) {
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -119,11 +135,12 @@ export function MessageView({
           <span style={{ color: "var(--ember)" }}>· truncated</span>
         )}
         {message.stopReason === "aborted" && <span>· stopped</span>}
-        {isLast && !isStreaming && (
-          <span className="msg-when" title={clockTime(message.createdAt)}>
-            · {relativeTime(message.createdAt)}
-          </span>
-        )}
+        <span
+          className="msg-when msg-clock"
+          title={relativeTime(message.createdAt)}
+        >
+          · {clockTime(message.createdAt)}
+        </span>
 
         {hasSiblings && (
           <div className="branch-nav" title="Switch between versions">
@@ -263,6 +280,22 @@ export function MessageView({
             {copied ? <IconCheck size={13} /> : <IconCopy size={13} />}
             {copied ? t("reply.copied") : t("reply.copy")}
           </button>
+          {truncated && !isStreaming && isLast && onContinue && (
+            <button className="act continue-btn" onClick={onContinue} title={t("reply.continueHint")}>
+              <IconArrowDown size={13} />
+              {t("reply.continue")}
+            </button>
+          )}
+          {onSave && !isStreaming && !message.error && (
+            <button
+              className="act"
+              onClick={() => onSave({ id: message.id, role: message.role, content: message.content })}
+              title={t("saved.save")}
+            >
+              <IconPin size={13} />
+              {t("saved.save")}
+            </button>
+          )}
           {message.role === "assistant" && !isStreaming && (onSpeak || onStopSpeak) && (
             <button
               className={`act speak-btn${speaking ? " on" : ""}`}

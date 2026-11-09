@@ -1,9 +1,18 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { safeTemperature } from "../lib/providers";
 import { saveTheme, storedTheme, THEME_LABEL, type Theme } from "../lib/theme";
 import { useInstall } from "../lib/install";
 import { getLang, setLang, LANG_LABEL, t, type Lang } from "../lib/i18n";
 import { getFontSize, saveFontSize, type FontSize } from "../lib/fontsize";
+import {
+  RATE_VALUE,
+  getSpeechRate,
+  getVoiceURI,
+  setSpeechRate,
+  setVoiceURI,
+  voicesFor,
+  type SpeechRate,
+} from "../lib/voice";
 import type { ProviderId, Settings } from "../lib/types";
 import { PROVIDERS } from "../lib/providers";
 import { listOllamaModels, listOpenAiModels } from "../lib/api";
@@ -44,9 +53,17 @@ export function SettingsModal({
   const [memoryDraft, setMemoryDraft] = useState("");
   const [tab, setTab] = useState<Tab>("provider");
   const [fontSize, setFontSize] = useState<FontSize>(getFontSize());
+  const [rate, setRate] = useState<SpeechRate>(getSpeechRate());
+  const [voiceURI, setVoice] = useState<string | null>(getVoiceURI());
   const [theme, setTheme] = useState<Theme>(() => storedTheme());
   const install = useInstall();
+  /*
+   * Declared before the voice list: a state initialiser runs during render, so
+   * reading `lang` above its own declaration is a temporal-dead-zone crash, not
+   * a stale value. It took the whole settings screen down.
+   */
   const [lang, setLangState] = useState<Lang>(() => getLang());
+  const [voiceList, setVoiceList] = useState<SpeechSynthesisVoice[]>(() => voicesFor(lang));
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [probeMsg, setProbeMsg] = useState<string | null>(null);
   const provider = PROVIDERS[settings.providerId];
@@ -66,6 +83,39 @@ export function SettingsModal({
     } catch (err) {
       setProbeMsg(`Failed: ${(err as Error).message}`);
     }
+  };
+
+  /*
+   * getVoices() is empty until the engine has loaded, so this fills in a moment
+   * later. Without the listener the picker stays blank for the whole session on
+   * Android, which looks like the app has no voices at all.
+   */
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const load = () => setVoiceList(voicesFor(lang));
+    load();
+    window.speechSynthesis.addEventListener("voiceschanged", load);
+    return () => window.speechSynthesis.removeEventListener("voiceschanged", load);
+  }, [lang]);
+
+  /* Speaking a sample is the only way to know what a voice sounds like. */
+  const previewVoice = () => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(
+      lang === "id"
+        ? "Halo, begini suara jawaban dibacakan."
+        : "Hello, this is how replies will sound.",
+    );
+    const picked = voiceList.find((v) => v.voiceURI === voiceURI) ?? voiceList[0];
+    if (picked) {
+      u.voice = picked;
+      u.lang = picked.lang;
+    } else {
+      u.lang = lang;
+    }
+    u.rate = RATE_VALUE[rate];
+    window.speechSynthesis.speak(u);
   };
 
   return (
@@ -295,6 +345,56 @@ export function SettingsModal({
                 <p className="hint">Applies to replies and your messages, not the whole app.</p>
               </div>
 
+              {/*
+                Reading aloud has its own voice and speed. Both are worth setting
+                once: a default voice in the wrong language is unlistenable, and a
+                speed that is right for one person is exhausting for another.
+              */}
+              <div className="field">
+                <label>{t("set.speech")}</label>
+                <div className="theme-choices" role="radiogroup" aria-label={t("set.speechRate")}>
+                  {(["slow", "normal", "fast"] as SpeechRate[]).map((r) => (
+                    <button
+                      key={r}
+                      role="radio"
+                      aria-checked={rate === r}
+                      className={`theme-choice${rate === r ? " active" : ""}`}
+                      onClick={() => {
+                        setRate(r);
+                        setSpeechRate(r);
+                      }}
+                    >
+                      {t(`rate.${r}`)}
+                    </button>
+                  ))}
+                </div>
+
+                {voiceList.length > 0 && (
+                  <select
+                    className="text-input voice-select"
+                    aria-label={t("set.speechVoice")}
+                    value={voiceURI ?? ""}
+                    onChange={(e) => {
+                      const next = e.target.value || null;
+                      setVoice(next);
+                      setVoiceURI(next);
+                    }}
+                  >
+                    <option value="">{t("set.speechAuto")}</option>
+                    {voiceList.map((v) => (
+                      <option key={v.voiceURI} value={v.voiceURI}>
+                        {v.name} ({v.lang})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <button className="ghost-btn" onClick={previewVoice}>
+                  {t("set.speechTest")}
+                </button>
+                <p className="hint">{t("set.speechHint")}</p>
+              </div>
+
               {/* Installing is the difference between a tab you lose and an app. */}
               {install.installed ? (
                 <div className="field">
@@ -416,11 +516,7 @@ export function SettingsModal({
             <>
               <div className="field">
                 <label>{t("tab.memory")}</label>
-                <p className="hint">
-                  Facts added here are prepended to the system prompt of every chat, so the model
-                  starts out already knowing them. Each one costs a few tokens on every message, so
-                  keep the list short.
-                </p>
+                <p className="hint">{t("set.memoryHint")}</p>
               </div>
 
               {!signedIn ? (
@@ -430,7 +526,7 @@ export function SettingsModal({
                   <div className="memory-add">
                     <input
                       value={memoryDraft}
-                      placeholder="Prefers short answers, writes TypeScript…"
+                      placeholder={t("set.memoryPlaceholder")}
                       maxLength={400}
                       onChange={(e) => setMemoryDraft(e.target.value)}
                       onKeyDown={(e) => {
@@ -448,7 +544,7 @@ export function SettingsModal({
                         setMemoryDraft("");
                       }}
                     >
-                      Add
+                      {t("set.memoryAdd")}
                     </button>
                   </div>
 
@@ -461,7 +557,7 @@ export function SettingsModal({
                           <span>{m.content}</span>
                           <button
                             className="icon-btn"
-                            title="Forget this"
+                            title={t("set.memoryForget")}
                             onClick={() => onDeleteMemory(m.id)}
                           >
                             <IconTrash size={13} />

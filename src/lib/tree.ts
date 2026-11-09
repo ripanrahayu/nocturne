@@ -161,4 +161,24 @@ export type Store = {
   presets: PromptPreset[];
   currentId: string | null;
   settings: Settings;
+  /**
+   * Saved replies, held flat rather than on the message.
+   *
+   * A pinned reply has to survive the conversation being deleted, branching away
+   * from it, or regenerating over it — the whole point of saving something is
+   * that it is no longer only in one thread. Copying the text here is what makes
+   * that true; a flag on the message would lose it in all three cases.
+   */
+  /** Saved replies — distinct from a pinned conversation, which already exists. */
+  saved?: SavedMessage[];
 };
+
+export interface SavedMessage {
+  /** Unique to the pin, not to the message — the same text can be saved twice. */
+  id: string;
+  conversationId: string;
+  conversationTitle: string;
+  role: "user" | "assistant";
+  content: string;
+  savedAt: number;
+}

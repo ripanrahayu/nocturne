@@ -69,7 +69,7 @@ export function ModelSheet({
         </div>
 
         <div className="sheet-body">
-          <div className="sheet-group-label">{t("model.sheetTitle").split(" ")[0]}</div>
+          <div className="sheet-group-label">{t("model.groupModel")}</div>
           {models.map((m) => {
             const info = modelInfo(m);
             const active = m === model;
@@ -88,7 +88,9 @@ export function ModelSheet({
                     {narrow ? info.short ?? info.label : info.label}
                   </span>
                   {/* One line, in plain words. Feature lists belong in docs. */}
-                  {info.note && <span className="sheet-note">{info.note}</span>}
+                  {info.note && (
+                    <span className="sheet-note">{t(`mnote.${m}`) === `mnote.${m}` ? info.note : t(`mnote.${m}`)}</span>
+                  )}
                 </span>
               </button>
             );
@@ -97,7 +99,7 @@ export function ModelSheet({
           {levels && (
             <>
               <div className="sheet-group-label" style={{ marginTop: 14 }}>
-                {t("mode.balanced")}
+                {t("model.groupMode")}
               </div>
               <div className="effort-choices">
                 {levels.map((opt) => (
@@ -113,8 +115,11 @@ export function ModelSheet({
                 ))}
               </div>
               <p className="hint" style={{ margin: "8px 2px 0" }}>
-                {current.effortHint ??
-                  "Higher effort thinks longer before answering, and costs more tokens."}
+                {current.effortHint
+                  ? t(`ehint.${model}`) === `ehint.${model}`
+                    ? current.effortHint
+                    : t(`ehint.${model}`)
+                  : t("model.effortHintDefault")}
               </p>
             </>
           )}

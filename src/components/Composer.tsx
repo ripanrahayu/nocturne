@@ -218,7 +218,7 @@ export function Composer({
               <i />
               <i />
             </span>
-            <span className="dictation-label">Mendengarkan…</span>
+            <span className="dictation-label">{dictation.status || "Mendengarkan…"}</span>
             {dictation.interim && <em className="dictation-interim">{dictation.interim}</em>}
             {/* A visible way out. Before this the strip could pulse forever with
                 no control that would end it. */}

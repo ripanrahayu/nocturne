@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { collectArtifacts, previewDocument, type Artifact } from "../lib/artifact";
 import { extractCodeBlocks } from "../lib/markdown";
@@ -47,7 +48,7 @@ export function ArtifactPanel({ blocks, onClose }: Props) {
     return (
       <aside className="artifacts">
         <div className="artifacts-head">
-          <span className="artifacts-title">Artifacts</span>
+          <span className="artifacts-title">{t("art.title")}</span>
           <button className="icon-btn" onClick={onClose} aria-label="Close artifacts">
             <IconX size={15} />
           </button>
@@ -66,7 +67,7 @@ export function ArtifactPanel({ blocks, onClose }: Props) {
   return (
     <aside className="artifacts">
       <div className="artifacts-head">
-        <span className="artifacts-title">Artifacts</span>
+        <span className="artifacts-title">{t("art.title")}</span>
         <button className="icon-btn" onClick={onClose} aria-label="Close artifacts">
           <IconX size={15} />
         </button>

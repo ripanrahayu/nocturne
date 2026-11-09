@@ -155,7 +155,7 @@ export function AccountModal({
               </div>
 
               <div className="field">
-                <label>Email</label>
+                <label>{t("acct.email")}</label>
                 <input
                   className="input"
                   type="email"
@@ -166,7 +166,7 @@ export function AccountModal({
                 />
               </div>
               <div className="field">
-                <label>Password</label>
+                <label>{t("acct.password")}</label>
                 <input
                   className="input"
                   type="password"

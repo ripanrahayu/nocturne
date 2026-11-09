@@ -93,7 +93,11 @@ export async function addMemory(
   const rows = await rest<Memory[]>(`memories`, session, {
     method: "POST",
     headers: RETURNING,
-    body: JSON.stringify({ content: content.trim().slice(0, 400), source }),
+    body: JSON.stringify({
+      owner: session.user.id,
+      content: content.trim().slice(0, 400),
+      source,
+    }),
   });
   return rows?.[0] ?? null;
 }
@@ -148,7 +152,7 @@ export async function createProject(session: Session, name: string): Promise<Pro
   const rows = await rest<Project[]>(`projects`, session, {
     method: "POST",
     headers: RETURNING,
-    body: JSON.stringify({ name: name.trim().slice(0, 80) }),
+    body: JSON.stringify({ owner: session.user.id, name: name.trim().slice(0, 80) }),
   });
   return rows?.[0] ?? null;
 }
@@ -188,7 +192,12 @@ export async function addProjectFile(
   const rows = await rest<ProjectFile[]>(`project_files`, session, {
     method: "POST",
     headers: RETURNING,
-    body: JSON.stringify({ project_id: projectId, name: name.slice(0, 120), content }),
+    body: JSON.stringify({
+      owner: session.user.id,
+      project_id: projectId,
+      name: name.slice(0, 120),
+      content,
+    }),
   });
   return rows?.[0] ?? null;
 }
@@ -255,6 +264,7 @@ export async function createShare(
     method: "POST",
     headers: RETURNING,
     body: JSON.stringify({
+      owner: session.user.id,
       token: makeShareToken(),
       conversation_id: conversationId,
       title: title.slice(0, 120),

@@ -3,20 +3,29 @@ import { useCallback, useEffect, useRef, useState } from "react";
 /**
  * Dictation through the browser's own speech recognition.
  *
- * No audio leaves the device for our own servers — there are none. On Chrome and
- * Safari the engine is the platform's (Google or Apple), which is the same thing
- * the phone keyboard already does, and it is the only way to get dictation on
- * the web without shipping a model.
+ * No audio reaches our servers — there are none. On Chrome and Safari the
+ * engine belongs to the platform (Google or Apple), which is the same thing the
+ * phone keyboard already does, and it is the only route to dictation on the web
+ * without shipping a model.
  *
- * Handles the parts of the Web Speech API that actually differ between browsers:
+ * Three failures shaped this file, and each one is worth knowing about before
+ * changing it:
  *
- * - Firefox has no implementation at all, so `supported` is false and the caller
- *   hides the button rather than offering a dead control.
- * - `continuous` is ignored by Safari, so recognition stops after a pause. It is
- *   restarted while the user still wants to talk, otherwise dictation would end
- *   after the first sentence.
- * - An interim transcript is shown as it is spoken; only finals are committed,
- *   so the caret does not fight the user's typing.
+ * 1. `setDraft` takes a string, not a function. Handing it a function wrote a
+ *    stringified function into the draft, so the button lit up and the box
+ *    stayed empty with no error anywhere.
+ * 2. `continuous = true` on Chrome Android keeps the session open and never
+ *    marks a result final while it waits for more speech, so `onresult` never
+ *    fired. One phrase per session instead.
+ * 3. Worst of the three: the recogniser object was created once and cached
+ *    forever. After it ended, calling `start()` on that spent object did nothing
+ *    and threw nothing, so every session after the first was silently dead. A
+ *    fresh object per session is the only reliable arrangement — the API is not
+ *    documented as restartable and in practice is not.
+ *
+ * Because a dead session looks exactly like a silent room, every step reports
+ * what it is doing through `status`. A user who is told "izin mikrofon ditolak"
+ * can act; a user watching a pulsing bar cannot.
  */
 
 type SpeechRecognitionLike = {
@@ -30,6 +39,8 @@ type SpeechRecognitionLike = {
   onresult: ((e: any) => void) | null;
   onerror: ((e: any) => void) | null;
   onend: (() => void) | null;
+  onstart: (() => void) | null;
+  onaudiostart: (() => void) | null;
 };
 
 function getRecognition(): (new () => SpeechRecognitionLike) | null {
@@ -40,226 +51,267 @@ function getRecognition(): (new () => SpeechRecognitionLike) | null {
 export interface Dictation {
   supported: boolean;
   listening: boolean;
-  /** text recognised but not yet committed, for a live preview */
   interim: string;
   error: string | null;
+  /** A short line describing what the engine is doing, shown while listening. */
+  status: string;
   start: () => void;
   stop: () => void;
   toggle: () => void;
 }
 
-/**
- * @param onText called with each finished phrase, to be appended to the draft
- * @param lang BCP-47 tag; the browser needs one and guesses badly when it is
- *   missing, producing English transcriptions of Indonesian speech
- */
+/** No audible speech at all within this window ends the session with a message. */
+const SILENCE_MS = 8000;
+
 export function useDictation(onText: (text: string) => void, lang = "id-ID"): Dictation {
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const insecure = typeof window !== "undefined" && !window.isSecureContext;
+  const [status, setStatus] = useState("");
+
   const rec = useRef<SpeechRecognitionLike | null>(null);
-  /*
-   * Safari ends the session after a pause even with continuous = true. This flag
-   * separates "the engine stopped on its own" from "the user pressed stop", so
-   * only the latter actually ends dictation.
-   */
   const wantListening = useRef(false);
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
-  /*
-   * A guard against the silent hang. If no result of any kind arrives within
-   * this window, the session is dead: an engine that never calls onend would
-   * leave the strip pulsing forever, which is what the user saw.
-   */
-  const stallTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const heardAnything = useRef(false);
 
-  const clearStall = () => {
-    if (stallTimer.current) clearTimeout(stallTimer.current);
-    stallTimer.current = null;
+  const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heardAnything = useRef(false);
+  const restartCount = useRef(0);
+
+  const clearSilence = () => {
+    if (silenceTimer.current) clearTimeout(silenceTimer.current);
+    silenceTimer.current = null;
   };
 
-  const armStall = () => {
-    clearStall();
-    stallTimer.current = setTimeout(() => {
+  /** Give up on a session that produced nothing, and say why. */
+  const armSilence = () => {
+    clearSilence();
+    silenceTimer.current = setTimeout(() => {
       if (!wantListening.current) return;
       wantListening.current = false;
+      clearSilence();
       setListening(false);
       setInterim("");
+      setStatus("");
       setError(
-        heardAnything.current
-          ? "Tidak ada suara lagi. Ketuk mikrofon untuk melanjutkan."
-          : "Tidak ada suara terdeteksi. Cek mikrofon dan coba lagi.",
+        "Tidak ada suara terdeteksi. Pastikan mikrofon tidak dipakai aplikasi lain, lalu coba lagi.",
       );
       try {
         rec.current?.abort();
       } catch {
         /* already gone */
       }
-    }, 9000);
+    }, SILENCE_MS);
   };
 
   const supported =
     typeof window !== "undefined" && getRecognition() !== null && window.isSecureContext;
 
-  const stop = useCallback(() => {
-    wantListening.current = false;
-    clearStall();
-    setInterim("");
-    setListening(false);
+  const teardown = () => {
+    clearSilence();
     try {
-      rec.current?.stop();
+      rec.current?.abort();
     } catch {
-      /* already stopped */
+      /* nothing running */
     }
-  }, []);
+    rec.current = null;
+  };
 
-  const start = useCallback(() => {
+  /** Build a brand new recogniser. Never reuse a spent one. */
+  const build = useCallback((): SpeechRecognitionLike | null => {
     const Ctor = getRecognition();
-    if (!Ctor) return;
-    setError(null);
-    wantListening.current = true;
+    if (!Ctor) return null;
+    const r = new Ctor();
+    r.lang = lang;
+    r.continuous = false;
+    r.interimResults = true;
+    r.maxAlternatives = 1;
 
-    if (!rec.current) {
-      const r = new Ctor();
-      r.lang = lang;
-      /*
-       * Continuous mode is what made the mic hang on "Mendengarkan…": Chrome on
-       * Android keeps a continuous session open and never marks a result final
-       * while it waits for more speech, so onresult never delivered anything and
-       * onend never fired. One phrase per session, restarted when it ends, is the
-       * arrangement that actually produces text.
-       */
-      r.continuous = false;
-      r.interimResults = true;
-      r.maxAlternatives = 1;
+    r.onstart = () => {
+      setStatus("Mendengarkan…");
+      armSilence();
+    };
 
-      r.onresult = (e: any) => {
-        heardAnything.current = true;
-        armStall();
-        let pending = "";
-        for (let i = e.resultIndex; i < e.results.length; i++) {
-          const result = e.results[i];
-          const text = String(result[0]?.transcript ?? "");
-          if (result.isFinal) {
-            /*
-             * Committed one phrase at a time as it is finalised: waiting for the
-             * whole session would lose everything if the tab were closed.
-             */
-            const clean = text.trim();
-            if (clean) onTextRef.current(clean);
-          } else {
-            pending += text;
-          }
-        }
-        setInterim(pending);
-      };
+    /*
+     * Some engines (notably Chrome on desktop) report audio start separately.
+     * Treating it as proof of life stops the silence guard from firing while the
+     * user is mid-sentence and the engine simply has not finalised anything yet.
+     */
+    r.onaudiostart = () => {
+      setStatus("Mendengarkan…");
+      armSilence();
+    };
 
-      r.onerror = (e: any) => {
-        const code = e?.error ?? "unknown";
-        /*
-         * "no-speech" and "aborted" are routine: silence timed out, or we
-         * stopped it ourselves. Reporting those as errors trains people to
-         * ignore the message that matters.
-         */
-        if (code === "no-speech" || code === "aborted") return;
-        if (code === "not-allowed" || code === "service-not-allowed") {
-          setError("Microphone permission was refused.");
-        } else if (code === "network") {
-          setError("Dikte di browser ini butuh koneksi internet.");
-        } else if (code === "language-not-supported") {
-          setError("Bahasa dikte tidak didukung browser ini.");
+    r.onresult = (e: any) => {
+      heardAnything.current = true;
+      armSilence();
+      let pending = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const result = e.results[i];
+        const text = String(result[0]?.transcript ?? "");
+        if (result.isFinal) {
+          const clean = text.trim();
+          if (clean) onTextRef.current(clean);
+          pending = "";
         } else {
-          setError(`Dikte berhenti: ${code}`);
+          pending += text;
         }
-        wantListening.current = false;
-        clearStall();
-        setListening(false);
-      };
+      }
+      setInterim(pending);
+      setStatus(pending ? "Mendengarkan…" : "Memproses…");
+    };
 
-      r.onend = () => {
-        setInterim("");
-        /*
-         * Restart only while the user still wants to talk, and only after a
-         * breath. Restarting immediately in a loop is what a stuck session looks
-         * like from the outside: the strip stays lit and nothing is transcribed.
-         */
-        if (wantListening.current) {
-          setTimeout(() => {
-            if (!wantListening.current) return;
-            try {
-              r.start();
-              armStall();
-              return;
-            } catch {
-              /* the engine refused; fall through to stopped */
-            }
-            wantListening.current = false;
-            clearStall();
-            setListening(false);
-          }, 320);
-          return;
-        }
-        clearStall();
-        setListening(false);
-      };
-
-      rec.current = r;
-    }
-
-    try {
-      rec.current.start();
-      heardAnything.current = false;
-      setListening(true);
-      armStall();
-    } catch (err) {
+    r.onerror = (e: any) => {
+      const code = e?.error ?? "unknown";
       /*
-       * start() throws InvalidStateError when a session is already running —
-       * that one is genuinely "already listening". Any other failure means no
-       * engine is running, and pretending otherwise left a button that lit up
-       * and did nothing.
+       * "no-speech" means the engine heard nothing this cycle. That is not a
+       * failure of ours and it is not worth an error banner on the first
+       * occurrence — the silence guard already covers the persistent case.
+       * "aborted" is us hanging up.
        */
-      const name = (err as { name?: string })?.name ?? "";
-      if (name === "InvalidStateError") {
-        setListening(true);
+      if (code === "aborted") return;
+      if (code === "no-speech") {
+        setStatus("Belum ada suara…");
         return;
       }
       wantListening.current = false;
+      clearSilence();
       setListening(false);
+      setInterim("");
+      setStatus("");
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        setError("Izin mikrofon ditolak. Buka pengaturan situs di browser dan izinkan mikrofon.");
+      } else if (code === "network") {
+        setError("Dikte butuh koneksi internet di browser ini.");
+      } else if (code === "language-not-supported") {
+        setError("Browser ini tidak mendukung bahasa dikte yang dipilih.");
+      } else if (code === "audio-capture") {
+        setError("Mikrofon tidak terbaca. Mungkin sedang dipakai aplikasi lain.");
+      } else {
+        setError(`Dikte berhenti: ${code}`);
+      }
+    };
+
+    r.onend = () => {
+      setInterim("");
+      if (!wantListening.current) {
+        clearSilence();
+        setListening(false);
+        setStatus("");
+        return;
+      }
+      /*
+       * The engine ended a phrase. Start a fresh one on a *new* object — see
+       * note 3 at the top of the file.
+       */
+      restartCount.current += 1;
+      if (restartCount.current > 40) {
+        // A restart loop that never produces a result is a dead engine, not a
+        // talkative user. Better to stop than to spin.
+        wantListening.current = false;
+        clearSilence();
+        setListening(false);
+        setStatus("");
+        setError("Dikte berhenti sendiri berkali-kali. Coba tutup lalu buka lagi halaman ini.");
+        return;
+      }
+      setStatus(heardAnything.current ? "Mendengarkan…" : "Menunggu suara…");
+      setTimeout(() => {
+        if (!wantListening.current) return;
+        const next = build();
+        if (!next) {
+          wantListening.current = false;
+          setListening(false);
+          setStatus("");
+          return;
+        }
+        rec.current = next;
+        try {
+          next.start();
+        } catch {
+          wantListening.current = false;
+          clearSilence();
+          setListening(false);
+          setStatus("");
+        }
+      }, 260);
+    };
+
+    return r;
+  }, [lang]);
+
+  const stop = useCallback(() => {
+    wantListening.current = false;
+    clearSilence();
+    setInterim("");
+    setStatus("");
+    setListening(false);
+    teardown();
+  }, []);
+
+  const start = useCallback(() => {
+    setError(null);
+    setInterim("");
+    setStatus("Meminta izin mikrofon…");
+    heardAnything.current = false;
+    restartCount.current = 0;
+    wantListening.current = true;
+
+    teardown();
+    const r = build();
+    if (!r) {
+      wantListening.current = false;
+      setStatus("");
+      setError("Browser ini tidak punya pengenal suara. Coba Chrome, Edge atau Safari.");
+      return;
+    }
+    rec.current = r;
+
+    try {
+      r.start();
+      setListening(true);
+      armSilence();
+    } catch (err) {
+      const name = (err as { name?: string })?.name ?? "";
+      if (name === "InvalidStateError") {
+        // Already running: the button should reflect the truth.
+        setListening(true);
+        armSilence();
+        return;
+      }
+      wantListening.current = false;
+      teardown();
+      setListening(false);
+      setStatus("");
       setError(
         name === "NotAllowedError"
           ? "Mikrofon butuh HTTPS dan izin. Cek ikon gembok di address bar."
-          : "Browser menolak memulai dikte. Coba Chrome atau Safari.",
+          : `Browser menolak memulai dikte (${name || "tanpa alasan"}). Coba Chrome atau Safari.`,
       );
     }
-  }, [lang]);
+  }, [build]);
 
   const toggle = useCallback(() => {
     if (listening) {
       stop();
       return;
     }
-    /*
-     * Pressing a button that cannot work must explain itself. Silence here is
-     * what made the first version look broken rather than unsupported.
-     */
-    if (!supported) {
-      setError(
-        typeof window !== "undefined" && !window.isSecureContext
-          ? "Dikte butuh HTTPS. Buka lewat https:// atau localhost."
-          : "Browser ini tidak punya pengenal suara. Coba Chrome, Edge atau Safari.",
-      );
+    if (!getRecognition()) {
+      setError("Browser ini tidak punya pengenal suara. Coba Chrome, Edge atau Safari.");
+      return;
+    }
+    if (typeof window !== "undefined" && !window.isSecureContext) {
+      setError("Dikte butuh HTTPS. Buka lewat https:// atau localhost.");
       return;
     }
     start();
-  }, [listening, start, stop, supported]);
+  }, [listening, start, stop]);
 
   // Never leave the microphone open after the composer unmounts.
   useEffect(
     () => () => {
       wantListening.current = false;
-      clearStall();
+      clearSilence();
       try {
         rec.current?.abort();
       } catch {
@@ -269,5 +321,5 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
     [],
   );
 
-  return { supported, listening, interim, error, start, stop, toggle };
+  return { supported, listening, interim, error, status, start, stop, toggle };
 }

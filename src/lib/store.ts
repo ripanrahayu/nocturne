@@ -119,7 +119,7 @@ function load(): Store {
   } catch {
     // corrupted or unreadable — start fresh
   }
-  return { conversations: [], presets: [], currentId: null, settings: DEFAULT_SETTINGS };
+  return { conversations: [], presets: [], currentId: null, settings: DEFAULT_SETTINGS, saved: [] };
 }
 
 export function useConversations(defaultModel: string) {
@@ -329,6 +329,44 @@ export function useConversations(defaultModel: string) {
     [patchConversation],
   );
 
+  /**
+   * Save a reply out of the transcript.
+   *
+   * The text is copied, not referenced. Conversations get deleted, branches get
+   * abandoned, replies get regenerated over — a saved answer that vanished with
+   * any of those was never really saved.
+   */
+  const saveMessage = useCallback(
+    (m: { id: string; role: "user" | "assistant"; content: string }, conversationTitle: string) => {
+      const conversationId = store.currentId ?? "";
+      setStore((s) => {
+        const already = (s.saved ?? []).some(
+          (x) => x.content === m.content && x.conversationId === conversationId,
+        );
+        if (already) return s;
+        return {
+          ...s,
+          saved: [
+            {
+              id: uid(),
+              conversationId,
+              conversationTitle,
+              role: m.role,
+              content: m.content,
+              savedAt: Date.now(),
+            },
+            ...(s.saved ?? []),
+          ].slice(0, 200),
+        };
+      });
+    },
+    [store.currentId],
+  );
+
+  const deleteSaved = useCallback((id: string) => {
+    setStore((s) => ({ ...s, saved: (s.saved ?? []).filter((x) => x.id !== id) }));
+  }, []);
+
   const togglePin = useCallback((id: string) => {
     setStore((s) => ({
       ...s,
@@ -438,6 +476,9 @@ export function useConversations(defaultModel: string) {
     selectConversation,
     renameConversation,
     togglePin,
+    saved: store.saved ?? [],
+    saveMessage,
+    deleteSaved,
     createPreset,
     updatePreset,
     deletePreset,

@@ -1248,8 +1248,14 @@ button.link {
   justify-content: space-between;
   gap: 16px;
   padding: 22px 26px 16px;
-  background: linear-gradient(var(--ink-850) 70%, transparent);
+  /*
+   * Opaque, not a gradient fading to transparent. The cards underneath showed
+   * through the fade while scrolling, which read as the layout collapsing and
+   * then fixing itself when the scroll stopped.
+   */
+  background: var(--ink-850);
   backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .usage-eyebrow {

@@ -2203,3 +2203,219 @@ body {
     font-size: 11.5px;
   }
 }
+
+/* ==========================================================================
+   Artifacts button
+   --------------------------------------------------------------------------
+   This button existed in the markup for a whole round with no styling at all.
+   The count was a bare <span>, which is a block-less inline box that pushed the
+   icon off the end of the flex row and out of the topbar entirely — the button
+   rendered, and nobody could see it. The lesson is not "add CSS": it is that a
+   control never verified as visible is not done.
+   ========================================================================== */
+
+.artifact-btn {
+  position: relative;
+}
+
+.artifact-count {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--ember);
+  color: #1a1206;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.artifact-btn.active {
+  background: color-mix(in srgb, var(--ember) 18%, transparent);
+  color: var(--ember);
+}
+
+/* ==========================================================================
+   Top bar overflow menu
+   ========================================================================== */
+
+.chat-menu {
+  position: relative;
+}
+
+.chat-menu-away {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+.chat-menu-list {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 41;
+  min-width: 208px;
+  padding: 5px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--ink-800) 96%, transparent);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  animation: menu-in 0.13s ease-out;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.chat-menu-list button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-100);
+  font-size: 13.5px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-menu-list button:hover,
+.chat-menu-list button:focus-visible {
+  background: rgba(255, 255, 255, 0.07);
+  outline: none;
+}
+
+.chat-menu-list button svg {
+  flex: 0 0 auto;
+  color: var(--ink-400);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-menu-list {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Saved replies
+   ========================================================================== */
+
+.saved-modal {
+  max-width: 560px;
+}
+
+.saved-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 18px;
+}
+
+.saved-empty {
+  color: var(--ink-400);
+  font-size: 13.5px;
+  line-height: 1.6;
+  margin: 6px 2px 10px;
+}
+
+.saved-item {
+  padding: 12px 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  background: rgba(255, 255, 255, 0.022);
+}
+
+.saved-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+  font-size: 11px;
+  color: var(--ink-400);
+}
+
+.saved-from {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--ink-300);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 60%;
+}
+
+.saved-from:hover {
+  color: var(--ember);
+  text-decoration: underline;
+}
+
+.saved-role {
+  opacity: 0.7;
+}
+
+.saved-text {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--ink-100);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.saved-actions {
+  display: flex;
+  gap: 7px;
+}
+
+/* ==========================================================================
+   Small action additions
+   ========================================================================== */
+
+.msg-clock {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.62;
+}
+
+.continue-btn {
+  color: var(--ember);
+  border-color: color-mix(in srgb, var(--ember) 30%, transparent);
+}
+
+.continue-btn:hover {
+  background: color-mix(in srgb, var(--ember) 14%, transparent);
+}
+
+.voice-select {
+  width: 100%;
+  margin-top: 8px;
+}
+
+@media (max-width: 520px) {
+  .chat-menu-list {
+    min-width: 190px;
+  }
+  .saved-modal {
+    max-width: 100%;
+  }
+}
