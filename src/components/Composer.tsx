@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Attachment } from "../lib/types";
 import { estimateTokens, readFileAsAttachment } from "../lib/utils";
+import { supportsVision } from "../lib/providers";
 import { IconPaperclip, IconSend, IconSlash, IconStop, IconX } from "./Icons";
 
 interface Props {
@@ -12,9 +13,19 @@ interface Props {
   draft: string;
   setDraft: (v: string) => void;
   onOpenLibrary: () => void;
+  /**
+   * Bumped when something outside the composer filled the draft (a suggestion
+   * card, a saved preset). Filling the box and stopping there left people
+   * unsure whether it had been sent, so the caret is moved to the end and the
+   * field focused — it now reads unmistakably as a draft waiting for them.
+   */
+  fillTick?: number;
+  /** The active model; images are only accepted by some. */
+  model?: string;
 }
 
 export function Composer({
+  fillTick = 0,
   onSend,
   onStop,
   busy,
@@ -23,6 +34,7 @@ export function Composer({
   draft,
   setDraft,
   onOpenLibrary,
+  model,
 }: Props) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -35,6 +47,19 @@ export function Composer({
     ta.style.height = "auto";
     ta.style.height = `${Math.min(ta.scrollHeight, 260)}px`;
   }, [draft]);
+
+  // Someone filled the box from outside: put the caret at the end and focus, so
+  // the text reads as a draft to edit rather than something already sent.
+  useEffect(() => {
+    if (!fillTick) return;
+    const ta = taRef.current;
+    if (!ta) return;
+    requestAnimationFrame(() => {
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+      ta.scrollTop = ta.scrollHeight;
+    });
+  }, [fillTick]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -74,6 +99,11 @@ export function Composer({
     if (fileRef.current) fileRef.current.value = "";
   };
 
+  // Attaching a picture to a text-only model silently does nothing, which
+  // looks like the app lost the file. Say it before sending.
+  const images = attachments.filter((a) => a.mime.startsWith("image/"));
+  const blindImages = !!model && !supportsVision(model) && images.length > 0;
+
   const tokenEst = estimateTokens(draft) +
     attachments.reduce((n, a) => n + estimateTokens(a.text ?? ""), 0);
   const nearLimit = contextLimit > 0 && tokenEst > contextLimit;
@@ -81,6 +111,12 @@ export function Composer({
   return (
     <div className="composer-wrap">
       <div className="composer">
+        {blindImages && (
+          <div className="attach-warn" role="status">
+            {model?.split("/").pop()} reads text only — the image will not be
+            seen. Attach it to a vision model, or send the text alone.
+          </div>
+        )}
         {attachments.length > 0 && (
           <div className="attachment-chips" style={{ padding: "0 6px 6px" }}>
             {attachments.map((a) => (
@@ -109,6 +145,7 @@ export function Composer({
 
         <textarea
           ref={taRef}
+          data-fill-tick={fillTick}
           value={draft}
           placeholder="Ask anything…"
           rows={1}

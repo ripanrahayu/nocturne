@@ -23,11 +23,10 @@ ok("offers deepseek-reasoner", /"deepseek-reasoner"/.test(src));
 ok("pricing known for deepseek-chat", /"deepseek-chat":\s*\{[\s\S]*?inputPrice/.test(src));
 ok("pricing known for deepseek-reasoner", /"deepseek-reasoner":\s*\{[\s\S]*?inputPrice/.test(src));
 
-// The OpenAI path must build /v1/chat/completions for any non-anthropic provider.
-ok(
-  "openai path appends /v1/chat/completions",
-  /else\s*\{\s*\n\s*url\s*=\s*`\$\{provider\.baseUrl\.replace\([^)]*\)\}\/v1\/chat\/completions`/.test(api),
-);
+// Ordinary OpenAI-compatible providers get /v1/chat/completions appended, but
+// a provider marked exactPath (the River proxy) must be called verbatim.
+ok("openai path still appends /v1/chat/completions by default", api.includes("/v1/chat/completions`"));
+ok("the append is now conditional on exactPath", /provider\.exactPath\s*\?/.test(api));
 ok("openai path sends a bearer token", /headers\.authorization\s*=\s*`Bearer \$\{key\}`/.test(api));
 
 // Settings must not hardcode a provider list that misses deepseek.

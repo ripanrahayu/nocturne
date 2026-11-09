@@ -1,0 +1,1196 @@
+/* ===========================================================================
+   Visual refresh — the "premium assistant" language.
+
+   Loaded last so it can retune the base styles without them fighting back.
+
+   What changes and why:
+   * Layered surfaces instead of a flat wash. Claude and ChatGPT both separate
+     chrome from content with real depth; a single background made everything
+     read as one undifferentiated sheet.
+   * A calm, near-neutral palette with one warm accent, closer to Claude.
+   * Larger, more legible type on phones, with a hard 12px floor.
+   * Touch targets of 44px, and message actions that are always visible,
+     because hover does not exist on a phone.
+   * Motion that is quick and never blocks reading.
+   =========================================================================== */
+
+:root {
+  /* Refined neutrals: warmer than pure grey, less blue than a typical dark UI. */
+  --ink-950: #0c0b0a;
+  --ink-900: #131211;
+  --ink-850: #191817;
+  --ink-800: #201e1d;
+  --ink-750: #272524;
+  --ink-700: #302d2c;
+  --ink-600: #3d3a38;
+  --ink-500: #4f4b48;
+  --ink-400: #6b6662;
+  --ink-300: #928c86;
+  --ink-200: #bdb7b0;
+  --ink-100: #e8e3dc;
+  --paper: #fbf8f3;
+
+  --ember: #d97757;
+  --ember-soft: #e89a7c;
+  --ember-dim: #a95a3f;
+  --moss: #7f9e6d;
+  --error: #e2604f;
+
+  --radius-sm: 10px;
+  --radius: 16px;
+  --radius-lg: 24px;
+
+  --content-max: 720px;
+  --tap: 44px;
+
+  /* One shadow recipe, reused: keeps depth consistent everywhere. */
+  --lift: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px -12px rgba(0, 0, 0, 0.55);
+  --lift-lg: 0 2px 8px rgba(0, 0, 0, 0.35), 0 24px 60px -20px rgba(0, 0, 0, 0.7);
+}
+
+/* ------------------------------- shell ---------------------------------- */
+
+body {
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--ink-100);
+  background: var(--ink-900);
+}
+
+.sidebar {
+  background: linear-gradient(180deg, var(--ink-950), #0a0908 60%);
+  border-right: 1px solid rgba(255, 255, 255, 0.055);
+}
+
+.sidebar-head {
+  padding: 16px 14px 10px;
+}
+
+.brand-mark {
+  border-radius: 9px;
+  background: linear-gradient(150deg, #e89a7c, var(--ember-dim));
+  box-shadow: 0 2px 10px -2px rgba(217, 119, 87, 0.55);
+}
+
+.brand-name {
+  font-size: 20px;
+  letter-spacing: 0.005em;
+  color: var(--paper);
+}
+
+.new-chat-btn {
+  margin: 0 10px 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  min-height: var(--tap);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  font-weight: 500;
+  color: var(--ink-100);
+}
+.new-chat-btn:hover {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(255, 255, 255, 0.11);
+}
+.new-chat-btn:active {
+  transform: scale(0.985);
+}
+
+.conv-group-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-400);
+  letter-spacing: 0.08em;
+}
+
+.conv-item {
+  border-radius: 10px;
+  min-height: 38px;
+  padding-block: 8px;
+  transition: background 0.12s;
+}
+.conv-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.conv-item.active {
+  background: rgba(255, 255, 255, 0.085);
+}
+
+/* ------------------------------- topbar --------------------------------- */
+
+.topbar {
+  height: 56px;
+  flex: 0 0 56px;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  background: color-mix(in srgb, var(--ink-900) 86%, transparent);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+
+.model-pill {
+  padding: 7px 13px;
+  min-height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 13px;
+  color: var(--ink-200);
+  transition: border-color 0.14s, background 0.14s;
+}
+.model-pill:hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.13);
+}
+
+.icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  color: var(--ink-300);
+}
+.icon-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink-100);
+}
+.icon-btn:active {
+  transform: scale(0.94);
+}
+
+/* ------------------------------- thread --------------------------------- */
+
+.thread {
+  max-width: var(--content-max);
+  padding: 32px 20px 20px;
+  gap: 28px;
+}
+
+.msg {
+  gap: 7px;
+  animation: rise 0.26s cubic-bezier(0.22, 0.7, 0.3, 1);
+}
+
+.msg-meta {
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  gap: 9px;
+}
+.msg-meta .who {
+  font-weight: 600;
+  font-size: 12px;
+}
+.msg.user .msg-meta .who {
+  color: var(--ember-soft);
+}
+
+/* The user's own words sit in a card; the assistant speaks as prose.
+   That contrast is what makes a transcript readable, and it is exactly what
+   Claude and ChatGPT do. */
+.user-bubble {
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  border-radius: 18px;
+  border-bottom-right-radius: 6px;
+  padding: 13px 16px;
+  box-shadow: var(--lift);
+}
+
+.assistant-body {
+  font-size: 15.5px;
+  line-height: 1.75;
+  color: var(--paper);
+}
+
+.assistant-body p {
+  margin: 0 0 14px;
+}
+
+.assistant-body h1,
+.assistant-body h2,
+.assistant-body h3 {
+  font-family: var(--serif);
+  font-weight: 400;
+  color: var(--paper);
+  margin: 26px 0 12px;
+}
+.assistant-body h1 {
+  font-size: 27px;
+}
+.assistant-body h2 {
+  font-size: 23px;
+}
+.assistant-body h3 {
+  font-size: 20px;
+}
+
+.assistant-body code {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+
+.assistant-body pre {
+  border-radius: 12px;
+  background: #0a0908;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: var(--lift);
+}
+
+.assistant-body blockquote {
+  border-left: 3px solid var(--ember-dim);
+  padding-left: 14px;
+  color: var(--ink-200);
+}
+
+.assistant-body table {
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.assistant-body th {
+  background: rgba(255, 255, 255, 0.05);
+  font-weight: 600;
+}
+.assistant-body th,
+.assistant-body td {
+  border-color: rgba(255, 255, 255, 0.07);
+  padding: 8px 12px;
+}
+
+/* --------------------------- message actions ----------------------------
+   These used to appear only on hover, which meant they could not be reached
+   on a phone at all. They are now always rendered, muted until touched.
+   ------------------------------------------------------------------------ */
+
+.msg-actions {
+  opacity: 0.55;
+  transition: opacity 0.14s;
+  gap: 2px;
+}
+.msg:hover .actions,
+.msg:focus-within .actions {
+  opacity: 1;
+}
+.msg-actions button {
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: 7px;
+  color: var(--ink-300);
+}
+.msg-actions button:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink-100);
+}
+
+/* ------------------------------ composer -------------------------------- */
+
+.composer-wrap {
+  padding: 0 16px 14px;
+  padding-bottom: max(14px, env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--ink-900) 55%, transparent);
+}
+
+.composer {
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: var(--ink-850);
+  box-shadow: var(--lift);
+  padding: 10px 10px 8px;
+  transition: border-color 0.16s, box-shadow 0.16s;
+}
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--ember) 55%, transparent);
+  box-shadow: var(--lift), 0 0 0 3px color-mix(in srgb, var(--ember) 14%, transparent);
+}
+
+.composer textarea {
+  font-size: 15.5px;
+  line-height: 1.6;
+  padding: 6px 10px 4px;
+}
+
+.composer-row {
+  padding: 4px 8px 8px;
+  gap: 4px;
+}
+
+.composer-row .icon-btn {
+  width: 34px;
+  height: 34px;
+}
+
+.composer-hint {
+  font-size: 11.5px;
+  color: var(--ink-400);
+  padding: 0 6px;
+}
+
+.send-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--ember);
+  color: #1a1512;
+  box-shadow: 0 2px 10px -3px rgba(217, 119, 87, 0.7);
+  transition: transform 0.12s, background 0.12s;
+}
+.send-btn:hover:not(:disabled) {
+  background: var(--ember-soft);
+}
+.send-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.send-btn:disabled {
+  background: var(--ink-700);
+  color: var(--ink-400);
+  box-shadow: none;
+}
+.send-btn.stop {
+  background: var(--ink-700);
+  color: var(--ink-100);
+}
+
+.disclaimer {
+  font-size: 11px;
+  color: var(--ink-500);
+  padding: 8px 0 2px;
+}
+
+/* ------------------------------- modals --------------------------------- */
+
+.modal-backdrop {
+  background: rgba(6, 5, 5, 0.72);
+  backdrop-filter: blur(6px);
+  animation: fade 0.18s ease;
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.modal {
+  background: var(--ink-850);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--lift-lg);
+  animation: pop 0.22s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.modal h2 {
+  font-family: var(--serif);
+  font-weight: 400;
+  color: var(--paper);
+}
+
+/* ---------------------------- empty states ------------------------------ */
+
+.empty,
+.welcome {
+  color: var(--ink-200);
+}
+
+/* ------------------------------ mobile ---------------------------------- */
+
+@media (max-width: 820px) {
+  .sidebar {
+    box-shadow: var(--lift-lg);
+  }
+
+  .thread {
+    padding: 20px 14px 16px;
+    gap: 24px;
+  }
+
+  .assistant-body {
+    font-size: 15px;
+  }
+
+  .composer-inner {
+    padding: 10px 10px 0;
+  }
+
+  /* 44px minimum: below that, thumbs miss. */
+  .icon-btn {
+    width: var(--tap);
+    height: var(--tap);
+  }
+
+  .msg-actions {
+    opacity: 0.75;
+  }
+  .msg-actions button {
+    min-width: 38px;
+    min-height: 38px;
+  }
+
+  .send-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .topbar {
+    padding: 0 8px;
+    padding-top: env(safe-area-inset-top);
+    height: calc(56px + env(safe-area-inset-top));
+  }
+}
+
+@media (min-width: 821px) {
+  /* A phone-sized minimum on desktop, but no 12px floor needed. */
+  .msg-actions {
+    opacity: 0;
+  }
+  .msg:hover .actions,
+  .msg:focus-within .actions {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ===========================================================================
+   Login screen
+   The front door. Centred card, one warm glow, nothing else competing.
+   =========================================================================== */
+
+.login {
+  position: relative;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 28px 18px calc(28px + env(safe-area-inset-bottom));
+  background: var(--ink-900);
+  overflow: hidden;
+}
+
+/* A single soft light source, top centre: gives the page a focal point
+   without the usual gradient-soup. */
+.login-glow {
+  position: absolute;
+  inset: -30% 50% auto auto;
+  width: 780px;
+  height: 780px;
+  transform: translateX(50%);
+  background: radial-gradient(circle, rgba(217, 119, 87, 0.16), transparent 62%);
+  filter: blur(28px);
+  pointer-events: none;
+}
+
+.login-card {
+  position: relative;
+  width: min(400px, 100%);
+  padding: 32px 28px 26px;
+  border-radius: 26px;
+  background: linear-gradient(170deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02));
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: var(--lift-lg);
+  animation: pop 0.3s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 26px;
+}
+
+.login-mark {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: linear-gradient(150deg, #e89a7c, var(--ember-dim));
+  color: #1a1512;
+  font-family: var(--serif);
+  font-size: 19px;
+  line-height: 1;
+  padding-bottom: 2px;
+  box-shadow: 0 2px 12px -2px rgba(217, 119, 87, 0.6);
+}
+
+.login-name {
+  font-family: var(--serif);
+  font-size: 21px;
+  letter-spacing: 0.005em;
+  color: var(--paper);
+}
+
+.login-title {
+  margin: 0 0 6px;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 30px;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--paper);
+}
+
+.login-sub {
+  margin: 0 0 22px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ink-300);
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.login-field span {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-400);
+}
+
+.login-field input {
+  height: 46px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--ink-100);
+  font-size: 15px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+.login-field input::placeholder {
+  color: var(--ink-500);
+}
+.login-field input:focus {
+  border-color: color-mix(in srgb, var(--ember) 60%, transparent);
+  background: rgba(0, 0, 0, 0.4);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ember) 15%, transparent);
+}
+
+.login-error {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #ffd9cf;
+  background: color-mix(in srgb, var(--error) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--error) 34%, transparent);
+}
+
+.login-submit {
+  height: 46px;
+  margin-top: 3px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, var(--ember-soft), var(--ember));
+  color: #1a1512;
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  box-shadow: 0 4px 18px -6px rgba(217, 119, 87, 0.75);
+  transition: transform 0.12s, filter 0.12s;
+}
+.login-submit:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.login-submit:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.login-submit:disabled {
+  opacity: 0.6;
+  box-shadow: none;
+  cursor: default;
+}
+
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 14px;
+  color: var(--ink-500);
+  font-size: 11px;
+}
+.login-divider::before,
+.login-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.login-google {
+  width: 100%;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink-100);
+  font-size: 14px;
+  font-weight: 500;
+  transition: background 0.14s, border-color 0.14s;
+}
+.login-google:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.login-switch {
+  margin: 18px 0 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-400);
+}
+.login-switch button {
+  color: var(--ember-soft);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgba(232, 154, 124, 0.35);
+}
+.login-switch button:hover {
+  color: var(--ember);
+}
+
+/* The local-first escape hatch: present, but clearly secondary. */
+.login-local {
+  display: block;
+  width: 100%;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-400);
+  text-align: center;
+  transition: color 0.14s;
+}
+.login-local:hover {
+  color: var(--ink-200);
+}
+
+.login-foot {
+  position: relative;
+  margin: 0;
+  max-width: 340px;
+  text-align: center;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-500);
+}
+
+@media (max-width: 420px) {
+  .login-card {
+    padding: 26px 20px 22px;
+    border-radius: 22px;
+  }
+  .login-title {
+    font-size: 26px;
+  }
+}
+
+/* ------------------------------- about ---------------------------------- */
+
+.modal.about {
+  width: min(520px, 100%);
+  max-height: min(84dvh, 720px);
+  display: flex;
+  flex-direction: column;
+}
+
+.about-body {
+  overflow-y: auto;
+  padding: 6px 22px 22px;
+}
+
+.about-hero {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 6px 0 18px;
+}
+
+.about-mark {
+  width: 46px;
+  height: 46px;
+  flex: 0 0 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  background: linear-gradient(150deg, #e89a7c, var(--ember-dim));
+  color: #1a1512;
+  font-family: var(--serif);
+  font-size: 28px;
+  line-height: 1;
+  padding-bottom: 3px;
+  box-shadow: 0 4px 20px -6px rgba(217, 119, 87, 0.75);
+}
+
+.about-name {
+  font-family: var(--serif);
+  font-size: 25px;
+  line-height: 1.1;
+  color: var(--paper);
+}
+
+.about-version {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--ink-400);
+  margin-top: 3px;
+}
+
+.about-lede {
+  margin: 0 0 22px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink-200);
+}
+
+.about-section {
+  margin-bottom: 22px;
+}
+
+.about-section h3 {
+  margin: 0 0 10px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--ink-400);
+}
+
+.about-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.about-list li {
+  position: relative;
+  padding-left: 15px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-300);
+}
+
+/* A small ember dot instead of a bullet: cheaper to align, and it matches
+   the accent used everywhere else. */
+.about-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ember-dim);
+}
+
+.about-list strong {
+  color: var(--ink-100);
+  font-weight: 600;
+}
+
+.about-facts {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.about-facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 13px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.about-facts dt {
+  font-size: 12px;
+  color: var(--ink-400);
+  flex: 0 0 auto;
+}
+
+.about-facts dd {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-100);
+  text-align: right;
+  word-break: break-word;
+}
+
+.about-foot {
+  margin: 0;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-500);
+}
+
+/* ------------------------------ timing ---------------------------------- */
+
+/* The relative stamp on the last message: present, never shouting. */
+.msg-when {
+  color: var(--ink-500);
+  font-variant-numeric: tabular-nums;
+}
+
+.reply-meta {
+  margin-top: 9px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reply-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-400);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* While answering, the pill pulses gently so it reads as active without
+   pulling the eye away from the words arriving next to it. */
+.reply-clock.live {
+  color: var(--ember-soft);
+  background: color-mix(in srgb, var(--ember) 12%, transparent);
+  border-color: color-mix(in srgb, var(--ember) 26%, transparent);
+  animation: clock-pulse 1.9s ease-in-out infinite;
+}
+
+.reply-clock-n {
+  min-width: 1.1em;
+  text-align: right;
+  color: var(--ember);
+  font-weight: 500;
+}
+
+/* Words are context, not the headline: the timer stays the bright number. */
+.reply-clock-n + .reply-clock-dot ~ .reply-clock-n {
+  color: color-mix(in srgb, var(--ember) 62%, var(--ink-300));
+}
+
+.reply-clock-state {
+  letter-spacing: 0.02em;
+}
+
+.reply-clock-dot {
+  opacity: 0.45;
+  color: var(--ink-400);
+}
+
+@keyframes clock-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.62;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reply-clock.live {
+    animation: none;
+  }
+}
+
+/* ------------------------------- effort --------------------------------- */
+
+.effort-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  min-height: 36px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--ink-300);
+  transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.effort-pill:hover {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--ink-100);
+}
+.effort-pill svg {
+  color: var(--ember-dim);
+  flex: 0 0 auto;
+}
+.effort-pill select {
+  background: none;
+  border: none;
+  outline: none;
+  appearance: none;
+  color: inherit;
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  padding-right: 1px;
+}
+.effort-pill select option {
+  background: var(--ink-850);
+  color: var(--ink-100);
+}
+
+@media (max-width: 560px) {
+  /* Below this the model name and the effort label cannot both breathe, and the
+     model matters more, so the effort picker's icon steps aside. */
+  .effort-pill {
+    padding: 7px 9px;
+  }
+  .effort-pill svg {
+    display: none;
+  }
+}
+
+/* --------------------------- narrow model pill -------------------------- */
+
+/*
+ * The select was capped at 190px, so "DeepSeek V4.1 Flash (River)" was cut to
+ * "DeepSeek V4.1 Flas…" on a phone. Shrinking the font would only make it
+ * unreadable, so the app switches to a short label below 560px instead, and the
+ * pill is allowed to use the room it has.
+ */
+@media (max-width: 560px) {
+  .model-pill {
+    max-width: none;
+    min-width: 0;
+    padding: 7px 10px;
+    gap: 6px;
+  }
+  .model-pill select {
+    max-width: 40vw;
+    text-overflow: ellipsis;
+    font-size: 12.5px;
+  }
+  /* The status dot costs 8px and says nothing the text does not. */
+  .model-pill > .status-dot {
+    display: none;
+  }
+}
+
+/* ----------------------------- chat search ------------------------------ */
+
+.conv-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 10px 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--ink-400);
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+.conv-search:focus-within {
+  border-color: color-mix(in srgb, var(--ember) 42%, transparent);
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.conv-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: var(--ink-100);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.conv-search input::placeholder {
+  color: var(--ink-500);
+}
+
+/* WebKit draws its own clear button; ours is the one that matches. */
+.conv-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.conv-search-clear {
+  border: none;
+  background: none;
+  color: var(--ink-500);
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.conv-search-clear:hover {
+  color: var(--ink-200);
+}
+
+.conv-empty {
+  padding: 14px 14px 10px;
+  color: var(--ink-500);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* A collapsed sidebar cannot show a search box, so hide it rather than
+   squeezing a one-character field in. */
+.sidebar.collapsed .conv-search {
+  display: none;
+}
+
+/* --------------------------- code block tools --------------------------- */
+
+.code-wrap {
+  position: relative;
+  margin: 14px 0;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  background: color-mix(in srgb, var(--ink-950) 62%, transparent);
+  overflow: hidden;
+}
+
+.code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px 6px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.code-lang {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.code-copy {
+  border: 1px solid transparent;
+  background: none;
+  color: var(--ink-400);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+  min-height: 30px;
+  transition:
+    color 130ms ease,
+    background 130ms ease,
+    border-color 130ms ease;
+}
+
+.code-copy:hover {
+  color: var(--ink-100);
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+.code-wrap .code-block {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+/* --------------------------- usage badge -------------------------------- */
+
+.tok-in,
+.tok-out {
+  white-space: nowrap;
+}
+
+.tok-sep {
+  opacity: 0.4;
+  margin: 0 1px;
+}
+
+/* The row is a div with button semantics (a button may not nest buttons), so it
+   needs the cursor and focus ring a native button would have given it. */
+.conv-item {
+  cursor: pointer;
+  box-sizing: border-box;
+  min-height: var(--tap);
+}
+
+.conv-item:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--ember) 60%, transparent);
+  outline-offset: -2px;
+}
+
+/* Attaching an image to a text-only model is a silent no-op; say so. */
+.attach-warn {
+  margin: 2px 6px 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--ember) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ember) 32%, transparent);
+  color: var(--ink-200);
+  font-size: 12px;
+  line-height: 1.45;
+}

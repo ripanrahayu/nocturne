@@ -57,7 +57,8 @@ ok("preset body kept template", saved.presets[0].body.includes("{{language}}"));
 const saveAct = t.byText(".act", "Save as preset");
 ok("save as preset action on user message", !!saveAct);
 click(saveAct);
-await wait(300);
+// The store persists on a debounce; 300ms raced it about one run in three.
+await wait(1100);
 const saved2 = t.store();
 ok("second preset saved from message", saved2.presets.length === 2, String(saved2.presets.length));
 

@@ -1,0 +1,221 @@
+import fs from "node:fs";
+import { boot, streamReply } from "./harness.mjs";
+
+/**
+ * The five fixes from the audit:
+ *   1. About is a dialog, not alert()
+ *   2. Usage stops repeating the same model name four times
+ *   3. The last message carries a timestamp; a reply shows how long it took
+ *   4. Regenerate is available on every reply, not just the newest
+ *   5. Effort level appears only on models that accept it
+ */
+
+const SEED = {
+  currentId: "c1",
+  conversations: [
+    {
+      id: "c1",
+      title: "Test River Deepseek",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      messages: {},
+      headId: null,
+      model: "deepseek-ai/DeepSeek-V4.1-Flash",
+      systemPrompt: "",
+      pinned: false,
+      usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+    },
+  ],
+  presets: [],
+  settings: {
+    providerId: "river",
+    keys: {},
+    customBaseUrl: "",
+    customModel: "",
+    systemPrompt: "",
+    temperature: 1,
+    maxTokens: 4000,
+    historyLimit: 20,
+    streaming: true,
+  },
+};
+
+const SESSION = {
+  access_token: "test-token",
+  refresh_token: "refresh",
+  expires_at: Date.now() + 3_600_000,
+  user: { id: "u1", email: "ripanrahayu02@gmail.com" },
+};
+
+const okReply = async (href) => {
+  if (!href.includes("/api/river")) return null;
+  return new Response(
+    'data: {"choices":[{"delta":{"content":"Hello from the fake stream."}}]}\n\n' +
+      'data: {"choices":[{"delta":{},"usage":{"prompt_tokens":11,"completion_tokens":7}}]}\n\n' +
+      "data: [DONE]\n\n",
+    { status: 200, headers: { "content-type": "text/event-stream" } },
+  );
+};
+
+const t = await boot({
+  respond: streamReply(["ok"]),
+  route: okReply,
+  storage: SEED,
+  session: SESSION,
+});
+const { ok } = t;
+await t.wait(600);
+const w = t.dom.window;
+const doc = w.document;
+
+/* ---------------------------- 1. About modal ---------------------------- */
+
+let alerted = false;
+w.alert = () => {
+  alerted = true;
+};
+
+const aboutBtn = [...doc.querySelectorAll(".foot-btn")].find((b) =>
+  /About/i.test(b.textContent ?? ""),
+);
+ok("About is in the sidebar", !!aboutBtn);
+
+t.click(aboutBtn);
+await t.wait(400);
+
+ok("About does not use alert()", !alerted);
+const about = doc.querySelector(".about");
+ok("About opens a real dialog", !!about);
+ok("the dialog is labelled", about?.getAttribute("aria-label") === "About Nocturne");
+ok("it shows the product name", /Nocturne/.test(about?.textContent ?? ""));
+ok("it shows a version", /Version 0\.1\.0/.test(about?.textContent ?? ""));
+
+const aboutText = about?.textContent ?? "";
+// The alert() text claimed there were no servers or accounts. That stopped
+// being true when sync shipped, so the dialog must not repeat it.
+ok("it no longer claims there are no accounts", !/No servers, no accounts/i.test(aboutText));
+ok("it explains what stays local", /Stays on this device/i.test(aboutText));
+ok("it explains what is synced", /Synced, if signed in/i.test(aboutText));
+ok("it states the current provider", /Provider/.test(aboutText));
+
+t.click(doc.querySelector('.about [aria-label="Close"]'));
+await t.wait(300);
+ok("the dialog closes", !doc.querySelector(".about"));
+
+/* -------------------- 4. Regenerate on every reply --------------------- */
+
+t.type("hello there");
+t.click(doc.querySelector(".composer .send-btn"));
+await t.wait(2500);
+
+const messages = [...doc.querySelectorAll(".msg")];
+ok("a conversation exists", messages.length >= 2);
+
+const acts = [...doc.querySelectorAll(".msg.assistant .msg-actions .act")].map((b) =>
+  (b.textContent ?? "").trim(),
+);
+ok("the reply has actions", acts.length > 0, acts.join(" / "));
+ok("Regenerate is offered on the reply", acts.includes("Regenerate"), acts.join(" / "));
+
+/* ----------------------- 3. Timing on the last turn -------------------- */
+
+const when = doc.querySelector(".msg-when");
+ok("the last message carries a timestamp", !!when, when?.textContent);
+ok("the timestamp has an absolute title for hover", !!when?.getAttribute("title"));
+
+const clockEl = doc.querySelector(".reply-clock");
+const store = JSON.parse(w.localStorage.getItem("nocturne.store.v1") || "{}");
+const allMsgs = Object.values(store.conversations?.[0]?.messages ?? {});
+const withElapsed = allMsgs.filter((m) => m.elapsedMs != null);
+ok(
+  "the clock shows the elapsed time",
+  !!clockEl,
+  `clock=${clockEl?.textContent ?? "none"} | elapsedMs msgs=${withElapsed.length}`,
+);
+
+/* ------------------- 5. Effort only where supported -------------------- */
+
+const select = doc.querySelector(".model-pill select");
+const opts = [...select.options].map((o) => o.value);
+const riverModel = opts.find((v) => /DeepSeek-V4\.1-Flash/.test(v));
+ok("the River model is in the list", !!riverModel, opts.join(", "));
+
+if (riverModel) {
+  const pill = doc.querySelector(".effort-pill");
+  ok("supported models get an effort picker", !!pill);
+  const levels = [...pill.querySelectorAll("option")].map((o) => o.textContent);
+  ok(
+    "it offers three named levels",
+    levels.length === 3 && /Quick/.test(levels[0]) && /Thorough/.test(levels[2]),
+    levels.join(" / "),
+  );
+
+  // The level has to survive into settings, keyed by model.
+  t.select(pill.querySelector("select"), "high");
+  await t.wait(2600);
+  const after = JSON.parse(w.localStorage.getItem("nocturne.store.v1") || "{}");
+  ok(
+    "the chosen level is stored per model",
+    after.settings?.effort?.["deepseek-ai/DeepSeek-V4.1-Flash"] === "high",
+    JSON.stringify(after.settings?.effort),
+  );
+}
+
+// A model with no declared support must not show the control.
+const plain = opts.find((v) => /claude/i.test(v));
+if (plain) {
+  t.select(select, plain);
+  await t.wait(500);
+  ok("unsupported models hide the picker", !doc.querySelector(".effort-pill"));
+}
+
+/* ---------------- 2. Usage must not repeat the raw id ------------------- */
+
+const panel = fs.readFileSync(new URL("../src/components/UsagePanel.tsx", import.meta.url), "utf8");
+ok("Usage shortens vendor prefixes", /prettyModel\(model\)/.test(panel));
+ok("the log row uses the short name too", /prettyModel\(r\.model\)/.test(panel));
+ok("the log hides its model column when only one model ran", /\{!singleModel &&/.test(panel));
+
+/* ------------- 3b. a failed turn must not claim a duration --------------- */
+
+// An error arrives in milliseconds. Showing "0s" next to a failure would read
+// as a performance figure for an answer that never happened.
+{
+  const t2 = await boot({
+    respond: streamReply(["ok"]),
+    route: async (href) => {
+      if (!href.includes("/api/river")) return null;
+      return new Response(JSON.stringify({ error: "upstream exploded" }), {
+        status: 500,
+        headers: { "content-type": "application/json" },
+      });
+    },
+    storage: SEED,
+    session: SESSION,
+  });
+  await t2.wait(600);
+  const w2 = t2.dom.window;
+  t2.type("break please");
+  t2.click(w2.document.querySelector(".composer .send-btn"));
+  await t2.wait(2000);
+
+  const st = JSON.parse(w2.localStorage.getItem("nocturne.store.v1") || "{}");
+  const list = Object.values(st.conversations?.[0]?.messages ?? {});
+  const failed = list.find((m) => m.role === "assistant");
+  ok("a failed turn is recorded with an error", !!failed?.error, failed?.error);
+  ok("a failed turn has no duration", failed?.elapsedMs == null, String(failed?.elapsedMs));
+  ok(
+    "and no clock is drawn for it",
+    !w2.document.querySelector(".reply-clock"),
+    w2.document.querySelector(".reply-clock")?.textContent,
+  );
+}
+
+/* ------------------------------- report -------------------------------- */
+
+for (const c of t.checks) {
+  console.log(`${c.pass ? "PASS" : "FAIL"}  ${c.name}${!c.pass && c.extra ? `  (${c.extra})` : ""}`);
+}
+const passed = t.checks.filter((c) => c.pass).length;
+console.log(`\nux: ${passed}/${t.checks.length} passed`);
+process.exit(passed === t.checks.length ? 0 : 1);

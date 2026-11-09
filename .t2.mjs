@@ -1,0 +1,14 @@
+import { boot, streamReply } from "./test/harness.mjs";
+const t = await boot({ respond: streamReply(["ok", "ok"]) });
+await t.wait(700);
+const d = t.dom.window.document;
+const st = d.querySelector(".starter");
+console.log("starter found:", !!st, "| text:", st?.textContent?.slice(0, 30));
+st.dispatchEvent(new t.dom.window.MouseEvent("click", { bubbles: true }));
+await t.wait(900);
+console.log("draft in textarea:", JSON.stringify(d.querySelector(".composer textarea")?.value?.slice(0, 40)));
+const s = JSON.parse(t.dom.window.localStorage.getItem("nocturne.store.v1") || "{}");
+const msgs = Object.values(s.conversations?.[0]?.messages ?? {});
+console.log("messages created:", msgs.length);
+console.log("network calls:", t.calls.length);
+process.exit(0);

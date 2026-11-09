@@ -38,14 +38,25 @@ const OAUTH_RESULT = (() => {
 export function useSync({
   store,
   applyRemote,
+  deleted,
+  forgetDeleted,
 }: {
   store: Store;
   applyRemote: (merged: Store["conversations"], presets: PromptPreset[] | null) => void;
+  /** ids deleted here but maybe not yet on the server */
+  deleted: string[];
+  /** called once the server confirms they are gone */
+  forgetDeleted: (ids: string[]) => void;
 }) {
   const [session, setSession] = useState<Session | null>(() => sb.loadSession());
   const [status, setStatus] = useState<AuthStatus>(() =>
     !sb.isConfigured() ? "off" : sb.loadSession() ? "signed-in" : "signed-out",
   );
+  const deletedRef = useRef(deleted);
+  deletedRef.current = deleted;
+  const forgetDeletedRef = useRef(forgetDeleted);
+  forgetDeletedRef.current = forgetDeleted;
+
   const [sync, setSync] = useState<SyncStatus>("idle");
   const [profile, setProfile] = useState<RemoteProfile | null>(null);
   const [error, setError] = useState<string | null>(() => OAUTH_RESULT.error ?? null);
@@ -109,6 +120,21 @@ export function useSync({
     lastPushed.current.clear();
   }, [session]);
 
+  // Default false, not true: showing a button that cannot work is worse than
+  // hiding one that could.
+  const [googleAvailable, setGoogleAvailable] = useState(false);
+
+  useEffect(() => {
+    if (!sb.isConfigured()) return;
+    let live = true;
+    void sb.googleEnabled().then((yes) => {
+      if (live) setGoogleAvailable(yes);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
   const signInWithGoogle = useCallback(() => {
     const url = sb.googleUrl(`${window.location.origin}/`);
     window.location.href = url;
@@ -166,6 +192,29 @@ export function useSync({
         if (!s) {
           setSync("offline");
           return;
+        }
+
+        // Deletions go first: a pull would otherwise re-add the chat the user
+        // just removed, and a push would re-upload it as if nothing happened.
+        const pendingDeletes = deletedRef.current;
+        if (pendingDeletes.length) {
+          const done: string[] = [];
+          for (const id of pendingDeletes.slice(0, 40)) {
+            try {
+              await sb.deleteRemote(s, id);
+              lastPushed.current.delete(id);
+              done.push(id);
+            } catch (err) {
+              // Keep the tombstone: the chat stays hidden locally and the
+              // delete is retried on the next sync.
+              setError(
+                err instanceof Error
+                  ? `Could not delete on the server: ${err.message}`
+                  : "Could not delete on the server.",
+              );
+            }
+          }
+          if (done.length) forgetDeletedRef.current(done);
         }
 
         if (direction === "both") {
@@ -256,6 +305,7 @@ export function useSync({
     signIn,
     signUp,
     signInWithGoogle,
+    googleAvailable,
     logout,
     runSync,
     clearError: () => setError(null),

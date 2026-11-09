@@ -121,3 +121,62 @@ export function readFileAsAttachment(file: File): Promise<{
     reject(new Error("Unsupported file type"));
   });
 }
+
+/**
+ * Elapsed seconds, formatted for the reply footer.
+ *
+ * Under a minute reads as a bare count ("12"), because the label next to it
+ * already says what is being counted. Past that a unit is needed or the number
+ * stops meaning anything ("1m 04s").
+ */
+export function formatElapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return String(s);
+  const m = Math.floor(s / 60);
+  const rest = s % 60;
+  return rest === 0 ? `${m}m` : `${m}m ${String(rest).padStart(2, "0")}s`;
+}
+
+/** Absolute clock time, shown on hover so a relative stamp stays checkable. */
+export function clockTime(ts: number): string {
+  return new Date(ts).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * Whether a reply has fallen apart.
+ *
+ * A model can start coherent and then derail into mixed-script word salad —
+ * Chinese and Cyrillic in the middle of an English answer. When that happens
+ * the reply is not a bad answer, it is not an answer at all, and the honest
+ * move is to say so and let the person retry instead of saving the noise as
+ * if it were a reply.
+ *
+ * Deliberately blunt: a real answer quoting a foreign phrase keeps the rest of
+ * its text in the script the user asked in, so it needs a large share of
+ * foreign characters to trip this, not a stray word.
+ */
+export function looksGarbled(
+  text: string,
+  opts: { minWords?: number; maxForeignRatio?: number } = {},
+): boolean {
+  const minWords = opts.minWords ?? 40;
+  const maxForeignRatio = opts.maxForeignRatio ?? 0.12;
+
+  const words = text.split(/\s+/).filter(Boolean).length;
+  if (words < minWords) return false;
+
+  const cjk = (text.match(/[\u4e00-\u9fff\u3040-\u30ff]/g) ?? []).length;
+  const cyrillic = (text.match(/[\u0400-\u04ff]/g) ?? []).length;
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length;
+  const total = cjk + cyrillic + latin;
+  if (total === 0) return false;
+
+  // CJK and Cyrillic mixed with Latin in one reply is the signature.
+  if (cjk > 0 && cyrillic > 0) return true;
+  return (cjk + cyrillic) / total > maxForeignRatio;
+}

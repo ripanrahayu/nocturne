@@ -5,14 +5,51 @@ import { MessageView } from "./components/MessageView";
 import { SettingsModal } from "./components/SettingsModal";
 import { PromptLibrary } from "./components/PromptLibrary";
 import { AccountModal } from "./components/AccountModal";
+import { UsagePanel } from "./components/UsagePanel";
+import { AboutModal } from "./components/AboutModal";
+import { LoginScreen } from "./components/LoginScreen";
 import { IconDownload, IconMenu, IconPlus, IconSpark } from "./components/Icons";
 import { useConversations, uid } from "./lib/store";
-import { PROVIDERS, modelInfo } from "./lib/providers";
+import { PROVIDERS, modelInfo, effortOptions, type EffortLevel } from "./lib/providers";
 import type { Attachment, Message, Settings } from "./lib/types";
 import { downloadFile } from "./lib/utils";
 import { streamChat } from "./lib/api";
 import { headAt, pathFromHead } from "./lib/tree";
 import { useSync } from "./lib/sync";
+
+/**
+ * Shown when a model derails mid-answer. The text is discarded rather than
+ * kept: a wall of mixed-script noise is not a reply, and leaving it there
+ * makes the conversation look broken for anyone reading it later.
+ */
+const GARBLED =
+  "That reply came back as mixed-language noise instead of an answer, so it was discarded. Retry, or choose another model in the top bar.";
+
+/**
+ * Shown when the model spent its whole output budget before writing anything.
+ * Long logs make reasoning models think past the limit; the fix is a shorter
+ * question or a model that answers directly, not a retry of the same thing.
+ */
+const BUDGET =
+  "That model used up its whole reply budget on hidden reasoning before writing an answer. Ask something narrower, or switch to a model that answers directly.";
+
+/** Narrow enough that long labels must be shortened. */
+const NARROW_QUERY = "(max-width: 560px)";
+
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(
+    () => typeof window.matchMedia === "function" && window.matchMedia(NARROW_QUERY).matches,
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia(NARROW_QUERY);
+    const onChange = () => setNarrow(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return narrow;
+}
 
 function Toast({ text }: { text: string }) {
   return <div className="toast">{text}</div>;
@@ -40,29 +77,39 @@ const STARTERS = [
 export default function App() {
   const defaultModel = PROVIDERS.anthropic.models[0];
   const store = useConversations(defaultModel);
+  const narrow = useNarrow();
   const { conversation, settings, thread } = store;
 
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 820);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [draft, setDraft] = useState("");
+  // Bumped whenever an outside source fills the composer, so it can take focus.
+  const [fillTick, setFillTick] = useState(0);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [sysOpen, setSysOpen] = useState(false);
   const [pendingPresetId, setPendingPresetId] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [localMode, setLocalMode] = useState(() => {
+    try {
+      return window.localStorage.getItem("nocturne.localmode.v1") === "1";
+    } catch {
+      return false;
+    }
+  });
 
   const syncApi = useSync({
     store: store.storeRaw,
     applyRemote: store.applyRemote,
+    deleted: store.deleted,
+    forgetDeleted: store.forgetDeleted,
   });
 
   // If a Google sign-in came back with an error, show the account modal so the
   // message is visible instead of silently dropping the user on the app.
-  useEffect(() => {
-    if (syncApi.error) setAccountOpen(true);
-  }, [syncApi.error]);
-
   const abortRef = useRef<AbortController | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedToBottom = useRef(true);
@@ -72,6 +119,15 @@ export default function App() {
     setToast(text);
     setTimeout(() => setToast((t) => (t === text ? null : t)), 2200);
   }, []);
+
+  useEffect(() => {
+    if (!syncApi.error) return;
+    // A failed delete is the one sync error worth interrupting for: the chat is
+    // hidden locally, so silence would look like it worked.
+    if (/delete/i.test(syncApi.error)) showToast(syncApi.error);
+    else setAccountOpen(true);
+  }, [syncApi.error, showToast]);
+
 
   const model = conversation?.model ?? defaultModel;
   const provider = PROVIDERS[settings.providerId];
@@ -133,11 +189,12 @@ export default function App() {
       abortRef.current = controller;
       setBusy(true);
 
+      const startedAt = Date.now();
       const assistantId = `stream-${uid()}`;
       setStreamId(assistantId);
       store.addMessage(
         convId,
-        { id: assistantId, role: "assistant", content: "", createdAt: Date.now(), model: modelId, parentId: userMsg.id },
+        { id: assistantId, role: "assistant", content: "", createdAt: startedAt, model: modelId, parentId: userMsg.id },
         userMsg.id,
       );
       pinnedToBottom.current = true;
@@ -158,6 +215,9 @@ export default function App() {
           },
           onDone: (stopReason) => store.updateMessage(convId, assistantId, { stopReason }),
           onError: (message) => store.updateMessage(convId, assistantId, { error: message, content: "" }),
+          // Checked after the stream ends: a garbled reply is not a reply, and
+          // keeping it as one wastes the next person's read.
+          onGarbled: () => store.updateMessage(convId, assistantId, { error: GARBLED, content: "" }),
         },
       );
 
@@ -168,7 +228,12 @@ export default function App() {
         const realId = uid();
         const messages = { ...c.messages };
         delete messages[assistantId];
-        messages[realId] = { ...live, id: realId };
+        messages[realId] = {
+          ...live,
+          id: realId,
+          // A failed turn says nothing about how long a real answer takes.
+          elapsedMs: live.error ? undefined : Date.now() - startedAt,
+        };
         return {
           messages,
           headId: c.headId === assistantId ? realId : c.headId,
@@ -197,7 +262,7 @@ export default function App() {
       };
       const presetId = pendingPresetId;
       setPendingPresetId(null);
-      if (presetId) setTimeout(() => store.bumpPreset(presetId), 0);
+      if (presetId) store.bumpPreset(presetId);
       void runTurn(conversation.id, parentId, userMsg, [...history, userMsg]);
     },
     [conversation, pendingPresetId, runTurn, store],
@@ -215,6 +280,7 @@ export default function App() {
       const controller = new AbortController();
       abortRef.current = controller;
       setBusy(true);
+      const startedAt = Date.now();
       const assistantId = `stream-${uid()}`;
       setStreamId(assistantId);
       store.addMessage(
@@ -223,7 +289,7 @@ export default function App() {
           id: assistantId,
           role: "assistant",
           content: "",
-          createdAt: Date.now(),
+          createdAt: startedAt,
           model: conversation.model,
           parentId: parent.id,
         },
@@ -241,7 +307,26 @@ export default function App() {
         {
           onDelta: (t) => store.appendToMessage(conversation.id, assistantId, t),
           onUsage: (usage) => store.updateMessage(conversation.id, assistantId, { usage }),
-          onDone: (stopReason) => store.updateMessage(conversation.id, assistantId, { stopReason }),
+          onDone: (stopReason) => {
+            /*
+             * "length" means the model ran out of output budget — on a long
+             * log a reasoning model can spend the whole allowance thinking and
+             * emit nothing, which used to look like the model answering with
+             * silence. Say what happened instead of leaving an empty bubble.
+             */
+            if (stopReason === "length") {
+              const live = conversation.messages[assistantId];
+              const empty = !live || live.content.trim().length === 0;
+              store.updateMessage(conversation.id, assistantId, {
+                stopReason,
+                error: empty ? BUDGET : undefined,
+              });
+              return;
+            }
+            store.updateMessage(conversation.id, assistantId, { stopReason });
+          },
+          onGarbled: () =>
+            store.updateMessage(conversation.id, assistantId, { error: GARBLED, content: "" }),
           onError: (message) =>
             store.updateMessage(conversation.id, assistantId, { error: message, content: "" }),
         },
@@ -252,7 +337,11 @@ export default function App() {
           const realId = uid();
           const messages = { ...c.messages };
           delete messages[assistantId];
-          messages[realId] = { ...live, id: realId };
+          messages[realId] = {
+            ...live,
+            id: realId,
+            elapsedMs: live.error ? undefined : Date.now() - startedAt,
+          };
           return { messages, headId: c.headId === assistantId ? realId : c.headId };
         });
         abortRef.current = null;
@@ -400,6 +489,29 @@ export default function App() {
   const hasKey = !provider.needsKey || Boolean(settings.keys[settings.providerId]?.trim());
   const lastAssistantId = [...thread].reverse().find((m) => m.role === "assistant")?.id;
 
+  if (syncApi.configured && !syncApi.session && !localMode) {
+    return (
+      <LoginScreen
+        configured={syncApi.configured}
+        error={syncApi.error}
+        busy={false}
+        onSignIn={syncApi.signIn}
+        onSignUp={syncApi.signUp}
+        onGoogle={syncApi.signInWithGoogle}
+        googleReady={syncApi.googleAvailable}
+        onLocal={() => {
+          try {
+            window.localStorage.setItem("nocturne.localmode.v1", "1");
+          } catch {
+            /* private mode: the choice just will not persist */
+          }
+          setLocalMode(true);
+        }}
+        onClearError={syncApi.clearError}
+      />
+    );
+  }
+
   return (
     <div className="app">
       <Sidebar
@@ -420,6 +532,10 @@ export default function App() {
         onTogglePin={store.togglePin}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenPresets={() => setLibraryOpen(true)}
+        onOpenUsage={() => setUsageOpen(true)}
+        onOpenAbout={() => setAboutOpen(true)}
+        onOpenAccount={() => setAccountOpen(true)}
+        accountEmail={syncApi.session?.user.email ?? null}
         presetCount={store.presets.length}
       />
       {sidebarOpen && window.innerWidth <= 820 && (
@@ -443,11 +559,32 @@ export default function App() {
             <select value={model} onChange={(e) => conversation && store.patchConversation(conversation.id, { model: e.target.value })}>
               {modelOptions.map((m) => (
                 <option key={m} value={m}>
-                  {modelInfo(m).label}
+                  {narrow ? modelInfo(m).short ?? modelInfo(m).label : modelInfo(m).label}
                 </option>
               ))}
             </select>
           </div>
+
+          {effortOptions(model) && (
+            <div className="effort-pill" title="How hard the model thinks before answering">
+              <IconSpark size={13} />
+              <select
+                aria-label="Reasoning effort"
+                value={settings.effort?.[model] ?? "medium"}
+                onChange={(e) =>
+                  store.setSettings({
+                    effort: { ...(settings.effort ?? {}), [model]: e.target.value as EffortLevel },
+                  })
+                }
+              >
+                {effortOptions(model)!.map((opt) => (
+                  <option key={opt.level} value={opt.level}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="topbar-spacer" />
 
@@ -523,7 +660,14 @@ export default function App() {
               </div>
               <div className="starters">
                 {STARTERS.map((s) => (
-                  <button key={s.title} className="starter" onClick={() => setDraft(s.body)}>
+                  <button
+                    key={s.title}
+                    className="starter"
+                    onClick={() => {
+                      setDraft(s.body);
+                      setFillTick((n) => n + 1);
+                    }}
+                  >
                     <strong>{s.title}</strong>
                     {s.body}
                   </button>
@@ -563,6 +707,8 @@ export default function App() {
           contextLimit={modelInfo(model).contextWindow}
           draft={draft}
           setDraft={setDraft}
+          fillTick={fillTick}
+          model={model}
           onOpenLibrary={() => setLibraryOpen(true)}
         />
       </main>
@@ -617,9 +763,23 @@ export default function App() {
           onDelete={store.deletePreset}
           onUse={(text, presetId) => {
             setDraft((d) => (d ? `${d}\n\n${text}` : text));
+            setFillTick((n) => n + 1);
             setPendingPresetId(presetId);
           }}
           onClose={() => setLibraryOpen(false)}
+        />
+      )}
+
+      {usageOpen && <UsagePanel onClose={() => setUsageOpen(false)} />}
+
+      {aboutOpen && (
+        <AboutModal
+          version="0.1.0"
+          signedInEmail={syncApi.session?.user.email ?? null}
+          syncConfigured={syncApi.configured}
+          providerLabel={provider.label}
+          modelLabel={model}
+          onClose={() => setAboutOpen(false)}
         />
       )}
 

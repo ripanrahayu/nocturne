@@ -172,6 +172,26 @@ export async function ensureFresh(session: Session): Promise<Session> {
   return refresh(session);
 }
 
+/**
+ * Whether Supabase has a Google client configured.
+ *
+ * The button used to be unconditional: clicking it sent people to a Supabase
+ * error page ("Unsupported provider") with no way back. Asking the auth server
+ * first lets the screen say what is true instead.
+ */
+export async function googleEnabled(): Promise<boolean> {
+  try {
+    const res = await fetch(`${SUPABASE_URL}/auth/v1/settings`, {
+      headers: { apikey: SUPABASE_ANON_KEY },
+    });
+    if (!res.ok) return false;
+    const json = await res.json();
+    return json?.external?.google === true;
+  } catch {
+    return false;
+  }
+}
+
 export function googleUrl(redirectTo: string): string {
   const params = new URLSearchParams({
     provider: "google",
@@ -319,4 +339,34 @@ export async function pushPresets(session: Session, presets: unknown[]): Promise
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
     body: JSON.stringify({ owner: session.user.id, payload: presets, updated_at: Date.now() }),
   });
+}
+
+/**
+ * One row of the shared-balance ledger, written by the proxy with the service
+ * key and readable by the owner through row level security.
+ */
+export interface UsageRow {
+  id: number;
+  email: string | null;
+  model: string;
+  status: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number | string;
+  duration_ms: number;
+  created_at: string;
+}
+
+/**
+ * Rows the signed-in user is allowed to read. RLS decides that, not this
+ * query: a filter here would be cosmetic, since anyone can call the API
+ * directly. The limit keeps the page fast on a phone.
+ */
+export async function fetchUsage(session: Session, limit = 500): Promise<UsageRow[]> {
+  const rows = await request<UsageRow[]>(
+    `/rest/v1/river_usage?select=id,email,model,status,input_tokens,output_tokens,cost_usd,duration_ms,created_at` +
+      `&order=created_at.desc&limit=${limit}`,
+    { token: session.access_token },
+  );
+  return Array.isArray(rows) ? rows : [];
 }

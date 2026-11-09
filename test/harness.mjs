@@ -3,11 +3,30 @@ import { JSDOM } from "jsdom";
 
 let bootCount = 0;
 
-export async function boot({ respond, storage, route, hash } = {}) {
+export async function boot({ respond, storage, route, hash, login, session, narrow } = {}) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: "http://localhost:5173/" + (hash ? "#" + hash : ""),
     pretendToBeVisual: true,
   });
+
+  if (narrow) {
+    dom.window.matchMedia = (q) => ({
+      matches: /max-width/.test(q),
+      media: q,
+      onchange: null,
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+      dispatchEvent: () => false,
+    });
+  }
+
+  // confirm() is read off the global scope by the app, and jsdom's version
+  // always answers false. Default to "yes" so tests exercise the real path;
+  // a test that cares can replace it.
+  dom.window.confirm = () => true;
+  globalThis.confirm = dom.window.confirm;
 
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
@@ -29,6 +48,18 @@ export async function boot({ respond, storage, route, hash } = {}) {
   globalThis.URL.revokeObjectURL = () => {};
 
   if (storage) dom.window.localStorage.setItem("nocturne.store.v1", JSON.stringify(storage));
+
+  /*
+   * The app now opens on the login screen. Tests that exercise the workspace
+   * (chat, branching, presets) are not about auth, so they start as a returning
+   * local user who already dismissed the front door. Tests that DO care about
+   * the login screen pass { login: true } and get the real thing.
+   */
+  if (!login) dom.window.localStorage.setItem("nocturne.localmode.v1", "1");
+
+  // A signed-in session has to exist before mount: the app reads it once, so a
+  // test that writes it afterwards is invisible to the running instance.
+  if (session) dom.window.localStorage.setItem("nocturne.session.v1", JSON.stringify(session));
 
   // Use the jsdom realm's Response so .text()/.json() behave inside it.
   globalThis.Response = dom.window.Response ?? globalThis.Response;
@@ -94,6 +125,12 @@ export async function boot({ respond, storage, route, hash } = {}) {
       const set = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
       set.call(el, value);
       el.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+    },
+    /** <select> needs the prototype setter and a change event, or React never sees it. */
+    select(el, value) {
+      const set = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, "value").set;
+      set.call(el, value);
+      el.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
     },
     setArea(el, value) {
       const set = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value").set;

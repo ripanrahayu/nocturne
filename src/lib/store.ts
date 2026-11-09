@@ -5,6 +5,30 @@ import { newPreset } from "./tree";
 
 const STORE_KEY = "nocturne.store.v1";
 
+/**
+ * A title no other conversation is using.
+ *
+ * Auto-titles are the first 60 characters of the opening message, so asking
+ * "Explain the architecture…" twice produced two identical rows in the sidebar
+ * with no way to tell them apart. Only the collision gets a suffix, so the
+ * common case stays clean.
+ */
+export function uniqueTitle(
+  conversations: { id: string; title: string }[],
+  base: string,
+  selfId?: string,
+): string {
+  const taken = new Set(
+    conversations.filter((c) => c.id !== selfId).map((c) => c.title),
+  );
+  if (!taken.has(base)) return base;
+  for (let n = 2; n < 1000; n++) {
+    const candidate = `${base} (${n})`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return base;
+}
+
 export const DEFAULT_SETTINGS: Settings = {
   providerId: "anthropic",
   keys: {},
@@ -37,13 +61,56 @@ export function emptyConversation(model: string, systemPrompt = ""): Conversatio
   };
 }
 
+/**
+ * Give every stored conversation a title no other one is using.
+ *
+ * Uniqueness was only applied when a chat was created, so everything written
+ * before that fix kept its duplicates — which is exactly what people saw:
+ * "Hi" twice, with no way to tell them apart. Repairing on load fixes old data
+ * in place without asking anyone to start over.
+ */
+function repairTitles(conversations: Conversation[]): Conversation[] {
+  const out: Conversation[] = [];
+  for (const c of conversations) {
+    out.push({ ...c, title: uniqueTitle(out, c.title) });
+  }
+  return out;
+}
+
+/**
+ * Ids deleted on this device that the server may not know about yet.
+ *
+ * Deleting only touched local state, so the next pull brought the chat straight
+ * back — a pinned chat reappeared under PINNED, which looked like the app
+ * refusing to forget. These tombstones keep it dead until the server confirms.
+ */
+const DELETED_KEY = "nocturne.deleted.v1";
+
+function loadDeleted(): string[] {
+  try {
+    const raw = window.localStorage.getItem(DELETED_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveDeleted(ids: string[]): void {
+  try {
+    window.localStorage.setItem(DELETED_KEY, JSON.stringify(ids.slice(-500)));
+  } catch {
+    /* private mode: the tombstone just will not survive a reload */
+  }
+}
+
 function load(): Store {
   try {
     const raw = window.localStorage.getItem(STORE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
-        conversations: (parsed.conversations ?? []).map(migrateConversation),
+        conversations: repairTitles((parsed.conversations ?? []).map(migrateConversation)),
         presets: (parsed.presets ?? []) as PromptPreset[],
         currentId: parsed.currentId ?? null,
         settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
@@ -123,7 +190,11 @@ export function useConversations(defaultModel: string) {
             updatedAt: Date.now(),
           };
           if (c.title === "New chat" && msg.role === "user") {
-            withMsg.title = msg.content.replace(/\s+/g, " ").trim().slice(0, 60) || "New chat";
+            withMsg.title = uniqueTitle(
+              s.conversations,
+              msg.content.replace(/\s+/g, " ").trim().slice(0, 60) || "New chat",
+              c.id,
+            );
           }
           return withMsg;
         }),
@@ -219,6 +290,8 @@ export function useConversations(defaultModel: string) {
     return c;
   }, []);
 
+  const [deleted, setDeleted] = useState<string[]>(loadDeleted);
+
   const deleteConversation = useCallback((id: string, fallbackModel: string) => {
     setStore((s) => {
       const remaining = s.conversations.filter((c) => c.id !== id);
@@ -228,6 +301,22 @@ export function useConversations(defaultModel: string) {
         conversations: list,
         currentId: s.currentId === id ? list[0].id : s.currentId,
       };
+    });
+    // Remember it so a pull cannot bring it back before the server is told.
+    setDeleted((prev) => {
+      const next = prev.includes(id) ? prev : [...prev, id];
+      saveDeleted(next);
+      return next;
+    });
+  }, []);
+
+  /** The server has forgotten these ids; stop guarding them. */
+  const forgetDeleted = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    setDeleted((prev) => {
+      const next = prev.filter((x) => !ids.includes(x));
+      saveDeleted(next);
+      return next;
     });
   }, []);
 
@@ -308,7 +397,10 @@ export function useConversations(defaultModel: string) {
   const applyRemote = useCallback(
     (conversations: Conversation[], presets: PromptPreset[] | null) => {
       setStore((s) => {
-        const list = conversations.map(migrateConversation);
+        const gone = new Set(loadDeleted());
+        const list = conversations
+          .filter((c) => !gone.has(c.id))
+          .map(migrateConversation);
         const keep =
           s.currentId && list.some((c) => c.id === s.currentId)
             ? s.currentId
@@ -341,6 +433,8 @@ export function useConversations(defaultModel: string) {
     switchBranch,
     newConversation,
     deleteConversation,
+    deleted,
+    forgetDeleted,
     selectConversation,
     renameConversation,
     togglePin,

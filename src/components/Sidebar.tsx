@@ -7,6 +7,7 @@ import {
   IconGear,
   IconPin,
   IconPlus,
+  IconSearch,
   IconSpark,
   IconTrash,
 } from "./Icons";
@@ -25,6 +26,11 @@ interface Props {
   onTogglePin: (id: string) => void;
   onOpenSettings: () => void;
   onOpenPresets: () => void;
+  onOpenUsage: () => void;
+  onOpenAbout: () => void;
+  onOpenAccount: () => void;
+  /** null when signed out; the footer then offers a way in */
+  accountEmail: string | null;
 }
 
 function groupLabel(ts: number): string {
@@ -54,18 +60,42 @@ export function Sidebar({
   onTogglePin,
   onOpenSettings,
   onOpenPresets,
+  onOpenUsage,
+  onOpenAbout,
+  onOpenAccount,
+  accountEmail,
 }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  /**
+   * Sidebar search.
+   *
+   * It matches the title and the text of every message in the conversation, not
+   * just titles: people remember what they asked far more often than the
+   * auto-title the app chose for it.
+   */
+  const [query, setQuery] = useState("");
 
-  const sorted = [...conversations].sort((a, b) => {
+  const needle = query.trim().toLowerCase();
+  const matches = needle
+    ? conversations.filter((c) => {
+        if (c.title.toLowerCase().includes(needle)) return true;
+        return Object.values(c.messages).some((m) =>
+          m.content.toLowerCase().includes(needle),
+        );
+      })
+    : conversations;
+
+  const sorted = [...matches].sort((a, b) => {
     if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
     return b.updatedAt - a.updatedAt;
   });
 
   const groups: { label: string; items: Conversation[] }[] = [];
   for (const conv of sorted) {
-    const label = conv.pinned ? "Pinned" : groupLabel(conv.updatedAt);
+    // While searching, the date groups are noise: a flat result list is easier
+    // to scan than "Today / Yesterday / Previous 7 days" with one hit each.
+    const label = needle ? "Results" : conv.pinned ? "Pinned" : groupLabel(conv.updatedAt);
     const last = groups[groups.length - 1];
     if (last && last.label === label) last.items.push(conv);
     else groups.push({ label, items: [conv] });
@@ -90,7 +120,29 @@ export function Sidebar({
         New chat
       </button>
 
+      <div className="conv-search">
+        <IconSearch size={14} />
+        <input
+          type="search"
+          value={query}
+          placeholder="Search chats"
+          aria-label="Search chats"
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setQuery("");
+          }}
+        />
+        {query && (
+          <button className="conv-search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
+            ×
+          </button>
+        )}
+      </div>
+
       <div className="conv-list">
+        {needle && groups.length === 0 && (
+          <div className="conv-empty">No chats match “{query.trim()}”.</div>
+        )}
         {groups.map((group) => (
           <div key={group.label}>
             <div className="conv-group-label">{group.label}</div>
@@ -111,9 +163,18 @@ export function Sidebar({
                   />
                 ) : (
                   <>
-                    <button
+                    <div
                       className={`conv-item${conv.id === currentId ? " active" : ""}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-current={conv.id === currentId ? "true" : undefined}
                       onClick={() => onSelect(conv.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onSelect(conv.id);
+                        }
+                      }}
                       onDoubleClick={() => {
                         setEditingId(conv.id);
                         setDraft(conv.title);
@@ -122,12 +183,16 @@ export function Sidebar({
                       {conv.pinned && <IconPin size={12} className="conv-pin" />}
                       <span className="conv-title">{conv.title}</span>
                       <span className="conv-time">{relativeTime(conv.updatedAt)}</span>
-                    </button>
-                    <div className="conv-actions">
+                    </div>
+                    <div
+                      className="conv-actions"
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       <button
                         className="icon-btn-sm"
                         title="Rename"
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setEditingId(conv.id);
                           setDraft(conv.title);
                         }}
@@ -137,15 +202,20 @@ export function Sidebar({
                       <button
                         className="icon-btn-sm"
                         title={conv.pinned ? "Unpin" : "Pin"}
-                        onClick={() => onTogglePin(conv.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onTogglePin(conv.id);
+                        }}
                       >
                         <IconPin size={13} />
                       </button>
                       <button
                         className="icon-btn-sm"
                         title="Delete"
-                        onClick={() => {
+                        onClick={(e) => {
+                          e.stopPropagation();
                           const count = Object.keys(conv.messages).length;
+                          // An empty chat has nothing to lose.
                           if (count === 0 || confirm(`Delete "${conv.title}"?`)) {
                             onDelete(conv.id);
                           }
@@ -177,6 +247,16 @@ export function Sidebar({
             </div>
           </div>
         )}
+        <button className="foot-btn account-btn" onClick={onOpenAccount}>
+          <span className="account-dot" data-on={accountEmail ? "yes" : "no"} />
+          {accountEmail ? (
+            <span className="account-label" title={accountEmail}>
+              {accountEmail}
+            </span>
+          ) : (
+            <span className="account-label">Sign in</span>
+          )}
+        </button>
         <button className="foot-btn" onClick={onOpenPresets}>
           <IconSpark size={15} />
           Prompt library
@@ -190,17 +270,11 @@ export function Sidebar({
           <IconGear size={15} />
           Settings
         </button>
-        <button
-          className="foot-btn"
-          onClick={() =>
-            alert(
-              "Nocturne — a local-first chat client.\n\n" +
-                "Everything (chats, keys, settings) lives in this browser's localStorage. " +
-                "No servers, no accounts, no telemetry. Your API key is sent only to the " +
-                "provider you configure.",
-            )
-          }
-        >
+        <button className="foot-btn" onClick={onOpenUsage}>
+          <IconSpark size={15} />
+          Usage
+        </button>
+        <button className="foot-btn" onClick={onOpenAbout}>
           <IconSpark size={15} />
           About
         </button>

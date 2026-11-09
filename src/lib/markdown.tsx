@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 
 /**
  * A deliberately small markdown renderer — no dependencies, tuned for chat output.
@@ -96,7 +96,94 @@ function renderTable(rows: string[], key: string): ReactNode {
   );
 }
 
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const copy = () => {
+    void navigator.clipboard?.writeText(code).then(() => {
+      setCopied(true);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1400);
+    });
+  };
+
+  return (
+    <div className="code-wrap">
+      <div className="code-bar">
+        <span className="code-lang">{lang || "text"}</span>
+        <button className="code-copy" onClick={copy} aria-label={copied ? "Copied" : "Copy code"}>
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre className="code-block">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+/**
+ * Split a reply into the model's reasoning and its actual answer.
+ *
+ * Models such as DeepSeek emit their chain of thought inline inside
+ *  thinking…</think>. Left alone it renders as the answer: a wall of
+ * mixed-language text that ends in a stray "</think>" before the real reply.
+ * The reasoning is kept — it is sometimes worth reading — but it belongs in a
+ * collapsed block above the answer, never as the answer itself.
+ *
+ * An unterminated block counts: while streaming, the closing tag has not
+ * arrived yet, and showing raw reasoning is worse than showing a closed
+ * disclosure.
+ */
+export function splitThinking(source: string): { thinking: string[]; answer: string } {
+  const blocks: string[] = [];
+  let answer = source;
+
+  const closed = /<think(?:ing)?>([\s\S]*?)<\/think(?:ing)?>/gi;
+  answer = answer.replace(closed, (_m, inner: string) => {
+    const t = inner.trim();
+    if (t) blocks.push(t);
+    return "";
+  });
+
+  // Streaming: an opening tag with no closing tag yet. Showing raw reasoning
+  // mid-answer is worse than a closed disclosure.
+  const open = /<think(?:ing)?>([\s\S]*)$/i;
+  const m = answer.match(open);
+  if (m) {
+    const t = m[1].trim();
+    if (t) blocks.push(t);
+    answer = answer.slice(0, m.index);
+  }
+
+  // A closing tag with no opener at all — a truncated stream, or a model that
+  // forgot to open. Everything BEFORE it is still reasoning.
+  const strays = /([\s\S]*?)<\/think(?:ing)?>/gi;
+  answer = answer.replace(strays, (_m, inner: string) => {
+    const t = inner.trim();
+    if (t) blocks.push(t);
+    return "";
+  });
+
+  return { thinking: blocks, answer: answer.replace(/^\s*\n+/, "") };
+}
+
 export function Markdown({ source }: { source: string }) {
+  // Reasoning is stripped, not shown: it is the model talking to itself, and
+  // in mixed languages it reads as garbage. Only the answer is rendered.
+  const { answer } = splitThinking(source);
+  return <MarkdownBody source={answer} />;
+}
+
+function MarkdownBody({ source }: { source: string }) {
   const lines = source.split("\n");
   const out: ReactNode[] = [];
   let i = 0;
@@ -115,11 +202,7 @@ export function Markdown({ source }: { source: string }) {
         i++;
       }
       i++; // closing fence
-      out.push(
-        <pre className="code-block" key={key++}>
-          <code>{buf.join("\n")}</code>
-        </pre>,
-      );
+      out.push(<CodeBlock key={key++} lang={lang} code={buf.join("\n")} />);
       continue;
     }
 

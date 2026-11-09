@@ -1,7 +1,11 @@
 import type { Message, ProviderConfig, Settings, Usage } from "./types";
-import { priceFor, PROVIDERS } from "./providers";
+import { effortValue, priceFor, PROVIDERS } from "./providers";
+import { ensureFresh, loadSession } from "./supabase";
+import { looksGarbled } from "./utils";
 
 export interface StreamHandlers {
+  /** The reply finished but reads as garbage; the caller should discard it. */
+  onGarbled?: () => void;
   onDelta: (text: string) => void;
   onUsage: (usage: Usage) => void;
   onDone: (stopReason?: string) => void;
@@ -14,6 +18,8 @@ export interface ChatRequest {
   systemPrompt: string;
   messages: Message[];
   signal: AbortSignal;
+  /** Set by streamChat for providers that authenticate with a session token. */
+  authorization?: string;
 }
 
 function providerFor(settings: Settings): ProviderConfig {
@@ -32,7 +38,11 @@ function apiKeyFor(settings: Settings): string {
 function toApiMessages(messages: Message[], provider: ProviderConfig, historyLimit: number) {
   const limit = historyLimit > 0 ? messages.slice(-historyLimit * 2) : messages;
   return limit
-    .filter((m) => !m.error && m.content.trim().length > 0)
+    .filter(
+      (m) =>
+        !m.error &&
+        (m.content.trim().length > 0 || (m.attachments?.length ?? 0) > 0),
+    )
     .map((m) => {
       if (provider.protocol === "anthropic") {
         const blocks: unknown[] = [];
@@ -70,18 +80,57 @@ function toApiMessages(messages: Message[], provider: ProviderConfig, historyLim
     });
 }
 
+/**
+ * What a status code means for the person reading it.
+ *
+ * A bare "HTTP 405" says nothing useful: it is not their fault, it does not say
+ * what to do, and it looks like a bug in the app rather than an answer from the
+ * server. Each entry states the likely cause and the next step.
+ */
+function explainStatus(status: number, statusText: string): string {
+  const known: Record<number, string> = {
+    400: "The provider rejected the request. Check the model name in Settings — a model that does not exist is the usual cause.",
+    401: "That API key was not accepted. Open Settings and paste it again — keys are per provider, so make sure it matches the one selected.",
+    402: "This account is out of credit with the provider. Top it up, or switch to another provider in Settings.",
+    403: "The provider refused this request. The key may be missing a permission, or the model may not be enabled for it.",
+    404: "The endpoint was not found. Check the base URL and the model name in Settings.",
+    405: "The provider does not accept this kind of request at that address. If you are on a custom endpoint, check its base URL — it usually needs the full path (for example /v1/chat/completions).",
+    413: "The conversation is too large for this model. Start a new chat, or lower the history limit in Settings.",
+    422: "The provider could not use the request as sent. Try a different model, or send a shorter message.",
+    429: "Too many requests, or the rate limit was hit. Wait a few seconds and try again.",
+    500: "The provider had an internal error. This is on their side — try again in a moment.",
+    502: "The provider's gateway failed. Try again in a moment.",
+    503: "The provider is temporarily unavailable or overloaded. Try again shortly.",
+    504: "The provider took too long to answer. Try again, or pick a faster model.",
+  };
+  if (known[status]) return known[status];
+  if (status >= 500) return `The provider failed (${status} ${statusText}). Try again in a moment.`;
+  return `The provider refused the request (${status} ${statusText}).`;
+}
+
 async function readError(res: Response): Promise<string> {
+  let body = "";
   try {
-    const body = await res.text();
-    try {
-      const json = JSON.parse(body);
-      return json?.error?.message ?? json?.message ?? body.slice(0, 500);
-    } catch {
-      return body.slice(0, 500) || `HTTP ${res.status} ${res.statusText}`;
-    }
+    body = await res.text();
   } catch {
-    return `HTTP ${res.status} ${res.statusText}`;
+    /* the body is optional; the status is the real information */
   }
+
+  // A provider's own wording is usually the most specific thing available, so
+  // it wins when there is any.
+  let detail = "";
+  try {
+    const json = JSON.parse(body);
+    detail = String(json?.error?.message ?? json?.message ?? "").trim();
+  } catch {
+    detail = body.trim().slice(0, 300);
+  }
+
+  const explanation = explainStatus(res.status, res.statusText);
+  // Some servers answer with the status and nothing else; do not print "405" as
+  // if it were a message.
+  if (!detail || /^d{3}(s|$)/.test(detail)) return explanation;
+  return `${detail} — ${explanation}`;
 }
 
 /** Split an SSE stream into event payloads. */
@@ -121,6 +170,22 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
   let headers: Record<string, string>;
   let body: unknown;
 
+  // The River proxy spends a real balance, so it refuses anonymous calls.
+  // Send the signed-in user's token; if there is none, say so plainly instead
+  // of letting the request look like a network failure.
+  if (provider.id === "river") {
+    const stored = loadSession();
+    const session = stored ? await ensureFresh(stored) : null;
+    if (!session || !session.access_token) {
+      h.onError(
+        "River runs on a shared test balance, so it needs an account. Use “Sign in” at the bottom of the sidebar, then send again.",
+      );
+      h.onDone("error");
+      return;
+    }
+    req.authorization = "Bearer " + session.access_token;
+  }
+
   if (provider.protocol === "anthropic") {
     url = `${provider.baseUrl.replace(/\/$/, "")}/v1/messages`;
     headers = {
@@ -138,15 +203,25 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
       messages,
     };
   } else {
-    url = `${provider.baseUrl.replace(/\/$/, "")}/v1/chat/completions`;
+    const base = provider.baseUrl.replace(/\/$/, "");
+    url = provider.exactPath ? base : `${base}/v1/chat/completions`;
     headers = { "content-type": "application/json" };
     if (key) headers.authorization = `Bearer ${key}`;
+    if (req.authorization) headers.authorization = req.authorization;
     body = {
       model: provider.id === "custom" ? req.settings.customModel || req.model : req.model,
       temperature: req.settings.temperature,
       max_tokens: req.settings.maxTokens,
       stream: req.settings.streaming,
       stream_options: req.settings.streaming ? { include_usage: true } : undefined,
+      /*
+       * Only sent when the model declares support. An unsupported
+       * reasoning_effort can make some providers reject the whole request, so
+       * silence is safer than optimism.
+       */
+      reasoning_effort: req.settings.effort?.[req.model]
+        ? effortValue(req.model, req.settings.effort[req.model]!)
+        : undefined,
       messages: [
         ...(req.systemPrompt ? [{ role: "system", content: req.systemPrompt }] : []),
         ...messages,
@@ -207,7 +282,9 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
         costUsd: priceFor(req.model, json.usage?.prompt_tokens ?? 0, json.usage?.completion_tokens ?? 0),
       };
       h.onUsage(usage);
+      const whole = String(json.choices?.[0]?.message?.content ?? "");
       h.onDone(json.choices?.[0]?.finish_reason);
+      if (h.onGarbled && looksGarbled(whole)) h.onGarbled();
     }
     return;
   }
@@ -217,10 +294,15 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
   let inputTokens = 0;
   let outputTokens = 0;
   let stopReason: string | undefined;
+  // Kept only so the finished reply can be sanity-checked. A model can answer
+  // cleanly for a paragraph and then derail into mixed-script noise; the user
+  // should be told rather than handed the noise as if it were an answer.
+  let seen = "";
 
   const finish = (reason?: string) => {
     h.onUsage({ inputTokens, outputTokens, costUsd: priceFor(req.model, inputTokens, outputTokens) });
     h.onDone(reason);
+    if (reason !== "aborted" && h.onGarbled && looksGarbled(seen)) h.onGarbled();
   };
 
   try {
@@ -259,6 +341,7 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
         const delta = choice?.delta?.content;
         if (typeof delta === "string" && delta) h.onDelta(delta);
         if (choice?.finish_reason) stopReason = choice.finish_reason;
+        if (choice?.delta?.content) seen += choice.delta.content;
         if (evt.error) {
           h.onError(evt.error.message ?? "Stream error");
           return;
@@ -279,7 +362,7 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
 
 export async function listOllamaModels(baseUrl: string): Promise<string[]> {
   const res = await fetch(`${baseUrl.replace(/\/$/, "")}/api/tags`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new Error(explainStatus(res.status, res.statusText));
   const json = await res.json();
   return (json.models ?? []).map((m: { name: string }) => m.name);
 }
@@ -305,7 +388,7 @@ export async function listOpenAiModels(baseUrl: string, key: string): Promise<st
       "Could not reach this endpoint from the browser. It may not allow cross-origin (CORS) requests. Use a gateway that sends access-control-allow-origin, or a server you control.",
     );
   }
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new Error(explainStatus(res.status, res.statusText));
   const json = await res.json();
   const ids = (json.data ?? json.models ?? []) as { id?: string; name?: string }[];
   return ids.map((m) => m.id ?? m.name ?? "").filter(Boolean);

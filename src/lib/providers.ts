@@ -1,5 +1,12 @@
 import type { ModelInfo, ProviderConfig, ProviderId } from "./types";
 
+/**
+ * River does not send CORS headers, so the browser cannot reach it directly.
+ * These requests go to our own /api/river function, which holds the key
+ * server-side. It is a test path, not a public service.
+ */
+export const RIVER_PROXY_PATH = "/api/river";
+
 export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
   anthropic: {
     id: "anthropic",
@@ -29,6 +36,26 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     protocol: "openai", // DeepSeek speaks the OpenAI chat-completions dialect
     needsKey: true,
     models: ["deepseek-chat", "deepseek-reasoner"],
+  },
+  river: {
+    id: "river",
+    label: "River (test balance)",
+    baseUrl: RIVER_PROXY_PATH,
+    protocol: "openai",
+    exactPath: true,
+    // The proxy authenticates with the signed-in user s session, not a key.
+    needsKey: false,
+    models: [
+      // Default: DeepSeek V4.1 Flash emitted multilingual word salad on long
+      // prompts through this endpoint while answering greetings cleanly.
+      // Nemotron answered the same prompts correctly, so it leads the list.
+      "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4",
+      "deepseek-ai/DeepSeek-V4.1-Flash",
+      "zai-org/GLM-5.3-Flash",
+      "GLM-5.3",
+      "Qwen/Qwen3.8-27B-FP8",
+      "moonshotai/Kimi-K3",
+    ],
   },
   ollama: {
     id: "ollama",
@@ -94,6 +121,14 @@ export const MODEL_META: Record<string, ModelInfo> = {
     outputPrice: 2.19,
     contextWindow: 64_000,
   },
+  "deepseek-ai/DeepSeek-V4.1-Flash": {
+    id: "deepseek-ai/DeepSeek-V4.1-Flash",
+    label: "DeepSeek V4.1 Flash (River)",
+    short: "V4.1 Flash",
+    inputPrice: 0.27,
+    outputPrice: 1.1,
+    contextWindow: 1_048_576,
+  },
   "gpt-4o": { id: "gpt-4o", label: "GPT-4o", inputPrice: 2.5, outputPrice: 10, contextWindow: 128_000 },
   "gpt-4o-mini": { id: "gpt-4o-mini", label: "GPT-4o mini", inputPrice: 0.15, outputPrice: 0.6, contextWindow: 128_000 },
   "gpt-4.1": { id: "gpt-4.1", label: "GPT-4.1", inputPrice: 2, outputPrice: 8, contextWindow: 1_000_000 },
@@ -101,13 +136,89 @@ export const MODEL_META: Record<string, ModelInfo> = {
   "o3-mini": { id: "o3-mini", label: "o3-mini", inputPrice: 1.1, outputPrice: 4.4, contextWindow: 200_000 },
 };
 
+/** Models that accept images. Everything else is text-only. */
+const VISION_MODELS = new Set([
+  "gpt-4o",
+  "gpt-4o-mini",
+  "gpt-4.1",
+  "gpt-4.1-mini",
+  "claude-sonnet-4-5-20250929",
+  "claude-opus-4-1-20250805",
+  "claude-3-7-sonnet-20250219",
+  "claude-3-5-haiku-20241022",
+  "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4",
+]);
+
+export function supportsVision(model: string): boolean {
+  return VISION_MODELS.has(model);
+}
+
 export function modelInfo(id: string): ModelInfo {
-  return (
-    MODEL_META[id] ?? { id, label: id, inputPrice: 0, outputPrice: 0, contextWindow: 0 }
-  );
+  const meta =
+    MODEL_META[id] ?? { id, label: id, inputPrice: 0, outputPrice: 0, contextWindow: 0 };
+  return { ...meta, vision: VISION_MODELS.has(id) };
 }
 
 export function priceFor(model: string, inputTokens: number, outputTokens: number) {
   const meta = modelInfo(model);
   return (inputTokens / 1_000_000) * meta.inputPrice + (outputTokens / 1_000_000) * meta.outputPrice;
+}
+
+/**
+ * Effort levels, for models that accept them.
+ *
+ * These are not universal. DeepSeek V4 takes low/high/max; OpenAI takes
+ * low/medium/high; plenty of models take nothing at all and will either ignore
+ * the parameter or reject the request. So support is declared per model rather
+ * than offered everywhere: a control that does nothing is worse than no control,
+ * because it teaches the user not to trust the UI.
+ */
+export type EffortLevel = "low" | "medium" | "high";
+
+export interface EffortSpec {
+  /** the UI level; also the value stored in settings */
+  level: EffortLevel;
+  /** label shown in the picker */
+  label: string;
+  /** one line explaining the trade */
+  hint: string;
+}
+
+const LEVEL_LABELS: Record<EffortLevel, { label: string; hint: string }> = {
+  low: { label: "Quick", hint: "Fastest and cheapest. Fine for short questions." },
+  medium: { label: "Balanced", hint: "Default thinking depth for everyday work." },
+  high: { label: "Thorough", hint: "Thinks longest. Best for hard problems, costs most." },
+};
+
+/**
+ * Which models accept a reasoning effort, and what the three UI levels map to.
+ *
+ * DeepSeek V4 replaced low/medium/high with low/high/max, so its "Balanced"
+ * sends "high" — the model's own default — rather than a value it rejects.
+ */
+const EFFORT_SUPPORT: Record<string, Partial<Record<EffortLevel, string>>> = {
+  "deepseek-ai/DeepSeek-V4.1-Flash": { low: "low", medium: "high", high: "max" },
+  "deepseek-ai/DeepSeek-V4.1-Flash-1017": { low: "low", medium: "high", high: "max" },
+  "deepseek-chat": { low: "low", medium: "medium", high: "high" },
+  "deepseek-reasoner": { low: "low", medium: "medium", high: "high" },
+};
+
+/** Returns null when the model has no effort control. */
+export function effortOptions(model: string): EffortSpec[] | null {
+  const map = EFFORT_SUPPORT[model];
+  if (!map) return null;
+  return (["low", "medium", "high"] as EffortLevel[]).map((lvl) => ({
+    level: lvl,
+    label: LEVEL_LABELS[lvl].label,
+    hint: LEVEL_LABELS[lvl].hint,
+  }));
+}
+
+/** Translate a UI level into the provider's own vocabulary. */
+export function effortValue(model: string, level: EffortLevel): string | undefined {
+  return EFFORT_SUPPORT[model]?.[level];
+}
+
+export function supportsEffort(model: string): boolean {
+  return model in EFFORT_SUPPORT;
 }

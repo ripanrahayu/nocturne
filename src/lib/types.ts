@@ -1,3 +1,4 @@
+import type { EffortLevel } from "./providers";
 export type Role = "user" | "assistant";
 
 export interface Attachment {
@@ -16,6 +17,13 @@ export interface Message {
   role: Role;
   content: string;
   createdAt: number;
+  /**
+   * How long the provider took to answer, in ms.
+   *
+   * Recorded on assistant messages so the transcript can show "12s" long after
+   * the fact — useful for judging whether a model or an effort level is slow.
+   */
+  elapsedMs?: number;
   model?: string;
   /** stop reason from the API, if any */
   stopReason?: string;
@@ -64,7 +72,7 @@ export interface PromptPreset {
   usageCount: number;
 }
 
-export type ProviderId = "anthropic" | "openai" | "deepseek" | "ollama" | "custom";
+export type ProviderId = "anthropic" | "openai" | "deepseek" | "river" | "ollama" | "custom";
 
 export interface ProviderConfig {
   id: ProviderId;
@@ -74,6 +82,12 @@ export interface ProviderConfig {
   protocol: "anthropic" | "openai";
   needsKey: boolean;
   models: string[];
+  /**
+   * Some providers are a single endpoint rather than a base URL we append a
+   * path to. The River proxy lives at exactly /api/river, so appending
+   * /v1/chat/completions would 404 (and, behind the SPA rewrite, 405).
+   */
+  exactPath?: boolean;
 }
 
 export interface Settings {
@@ -84,6 +98,13 @@ export interface Settings {
   systemPrompt: string;
   temperature: number;
   maxTokens: number;
+  /**
+   * Reasoning depth, only for models that accept it.
+   *
+   * Stored per model rather than globally: someone may want Thorough on a hard
+   * model and Quick on a cheap one, and a single switch would keep resetting it.
+   */
+  effort?: Record<string, EffortLevel>;
   /** send full history or only the last N turns */
   historyLimit: number;
   streaming: boolean;
@@ -93,8 +114,24 @@ export interface Settings {
 export interface ModelInfo {
   id: string;
   label: string;
+  /**
+   * Compact label for narrow screens.
+   *
+   * The full name ("DeepSeek V4.1 Flash (River)") does not fit beside the
+   * sidebar toggle and the effort picker on a phone, and truncating it to
+   * "DeepSeek V4.1 Flas…" is worse than saying less.
+   */
+  short?: string;
   /** USD per million tokens */
   inputPrice: number;
   outputPrice: number;
   contextWindow: number;
+  /**
+   * Whether the model can read images.
+   *
+   * Attaching a picture to a text-only model sends a payload it ignores or
+   * rejects, and either way the answer comes back as if no image were there —
+   * which reads as the app being broken. Saying so up front is honest.
+   */
+  vision?: boolean;
 }

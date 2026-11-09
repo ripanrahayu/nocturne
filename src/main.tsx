@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles.css";
+// Loaded after the base sheet so it can retune it without specificity wars.
+import "./refresh.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

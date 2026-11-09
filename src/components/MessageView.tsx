@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Message, Usage } from "../lib/types";
-import { Markdown } from "../lib/markdown";
-import { copyText, downloadFile, formatCost, formatTokens } from "../lib/utils";
+import { Markdown, splitThinking } from "../lib/markdown";
+import { clockTime, copyText, downloadFile, formatCost, formatTokens, relativeTime } from "../lib/utils";
+import { ReplyClock } from "./ReplyClock";
 import { modelInfo } from "../lib/providers";
 import type { Conversation } from "../lib/types";
 import { siblingIndex, siblingsOf } from "../lib/tree";
@@ -14,10 +15,22 @@ function UsageBadge({ usage, model }: { usage: Usage; model?: string }) {
       title={`${model ?? ""}\ninput ${usage.inputTokens} tokens · output ${usage.outputTokens} tokens`}
       style={{ fontVariantNumeric: "tabular-nums" }}
     >
-      {formatTokens(usage.inputTokens)}↑ {formatTokens(usage.outputTokens)}↓
+      {/*
+        The arrows were cryptic: ↑/↓ could mean upvote, scroll or direction.
+        Spelling out "in"/"out" costs two characters and removes the guess.
+      */}
+      <span className="tok-in">{formatTokens(usage.inputTokens)} in</span>
+      <span className="tok-sep">·</span>
+      <span className="tok-out">{formatTokens(usage.outputTokens)} out</span>
       {usage.costUsd > 0 ? ` · ${formatCost(usage.costUsd)}` : ""}
     </span>
   );
+}
+
+function countWords(text: string): number {
+  const trimmed = text.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).length;
 }
 
 interface Props {
@@ -63,7 +76,9 @@ export function MessageView({
   }, [editing]);
 
   const copy = async () => {
-    if (await copyText(message.content)) {
+    // Copy the answer, not the model's private reasoning.
+    const { answer } = splitThinking(message.content);
+    if (await copyText(answer.trim() || message.content)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     }
@@ -88,6 +103,11 @@ export function MessageView({
           <span style={{ color: "var(--ember)" }}>· truncated</span>
         )}
         {message.stopReason === "aborted" && <span>· stopped</span>}
+        {isLast && !isStreaming && (
+          <span className="msg-when" title={clockTime(message.createdAt)}>
+            · {relativeTime(message.createdAt)}
+          </span>
+        )}
 
         {hasSiblings && (
           <div className="branch-nav" title="Switch between versions">
@@ -184,6 +204,16 @@ export function MessageView({
           <div className="assistant-body">
             <Markdown source={message.content} />
             {isStreaming && <span className="caret" />}
+            {(isStreaming || message.elapsedMs != null) && (
+              <div className="reply-meta">
+                <ReplyClock
+                  startedAt={message.createdAt}
+                  streaming={isStreaming}
+                  elapsedMs={message.elapsedMs}
+                  words={countWords(message.content)}
+                />
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -210,7 +240,7 @@ export function MessageView({
               </button>
             </>
           )}
-          {message.role === "assistant" && isLast && (
+          {message.role === "assistant" && (
             <button className="act" onClick={() => onRegenerate(message)} disabled={busy}>
               Regenerate
             </button>
