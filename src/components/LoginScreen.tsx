@@ -21,6 +21,11 @@ interface Props {
   googleReady?: boolean;
   onLocal: () => void;
   onClearError: () => void;
+  /**
+   * Private build: there is no account-free way in. Offering one here is what
+   * let a stranger past the login screen onto the owner s balance.
+   */
+  privateMode?: boolean;
 }
 
 export function LoginScreen({
@@ -32,6 +37,7 @@ export function LoginScreen({
   onGoogle,
   googleReady = false,
   onLocal,
+  privateMode,
   onClearError,
 }: Props) {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
@@ -172,9 +178,11 @@ export function LoginScreen({
           </button>
         </p>
 
-        <button className="login-local" onClick={onLocal}>
-          Continue without an account — chats stay on this device
-        </button>
+        {!privateMode && (
+          <button className="login-local" onClick={onLocal}>
+            Continue without an account — chats stay on this device
+          </button>
+        )}
       </div>
 
       <p className="login-foot">

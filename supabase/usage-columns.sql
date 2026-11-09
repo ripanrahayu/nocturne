@@ -26,3 +26,11 @@ alter table public.river_usage add column if not exists reasoning_tokens integer
 
 -- PostgREST menyimpan cache skema; tanpa ini kolom baru belum terlihat API.
 notify pgrst, 'reload schema';
+
+-- Sidik jari request + awal prompt, supaya panggilan yang tampak sama di
+-- angka token tetap bisa dibedakan. Lima ronde diagnosis gagal karena request
+-- yang rusak tidak pernah terlihat, hanya jumlah tokennya.
+alter table public.river_usage add column if not exists request_shape text;
+alter table public.river_usage add column if not exists prompt_head   text;
+
+notify pgrst, 'reload schema';

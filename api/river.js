@@ -104,6 +104,8 @@ const DIAG_COLUMNS = [
   "foreign_chars",
   "request_chars",
   "reasoning_tokens",
+  "request_shape",
+  "prompt_head",
 ];
 
 async function insertUsage(url, serviceKey, row) {
@@ -301,9 +303,26 @@ export default async function handler(req, res) {
     return json(res, 400, { error: "Invalid JSON body." });
   }
 
+  // Cap what a single request can cost, whatever the client asked for.
+  const maxTokens = Math.min(Number(body.max_tokens) || MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS);
+
   // What the client asked for. An attachment that never reached the wire shows
   // up here as a large request with a tiny input token count.
   const requestedChars = JSON.stringify(body.messages ?? "").length;
+  /*
+   * Five rounds of guessing went nowhere because the failing request was never
+   * visible — only its token counts. Keep a fingerprint and the opening of the
+   * prompt so the difference between a clean call and a garbled one can be
+   * read instead of hypothesised.
+   */
+  const requestShape = `t${body.temperature ?? "-"}/m${maxTokens}/${
+    (body.messages ?? []).length
+  }msg/${requestedChars}c${body.system ? "/sys" : ""}`;
+  const promptHead = String(
+    (body.messages ?? []).map((m) => m.content).join(" "),
+  )
+    .replace(/\s+/g, " ")
+    .slice(0, 180);
 
   const model = body.model;
   if (!ALLOWED_MODELS.has(model)) {
@@ -312,8 +331,6 @@ export default async function handler(req, res) {
     });
   }
 
-  // Cap what a single request can cost, whatever the client asked for.
-  const maxTokens = Math.min(Number(body.max_tokens) || MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS);
   let truncated = false;
 
   let upstream;
@@ -431,6 +448,10 @@ export default async function handler(req, res) {
       reasoning_chars: watch.reasoning,
       foreign_chars: watch.cjk,
       request_chars: requestedChars,
+      request_shape: requestShape,
+      prompt_head: promptHead,
+      request_shape: requestShape,
+      prompt_head: promptHead,
     });
     res.end();
   }

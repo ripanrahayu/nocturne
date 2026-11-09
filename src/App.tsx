@@ -16,6 +16,7 @@ import { downloadFile } from "./lib/utils";
 import { streamChat } from "./lib/api";
 import { headAt, pathFromHead } from "./lib/tree";
 import { useSync } from "./lib/sync";
+import { isOwnerEmail, isPrivateInstance } from "./lib/env";
 
 /**
  * Shown when a model derails mid-answer. The text is discarded rather than
@@ -35,6 +36,24 @@ const BUDGET =
 
 /** Narrow enough that long labels must be shortened. */
 const NARROW_QUERY = "(max-width: 560px)";
+
+/*
+ * A private build refuses to open without an owner account. The shared River
+ * balance belongs to one person; letting strangers in, even just to look, was
+ * never intended.
+ */
+function PrivateNotice() {
+  return (
+    <div className="login-wrap">
+      <div className="login-card">
+        <h1 className="login-title">Nocturne</h1>
+        <p className="login-sub">
+          This is a private instance. Sign in with the owner account to use it.
+        </p>
+      </div>
+    </div>
+  );
+}
 
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(
@@ -76,6 +95,7 @@ const STARTERS = [
 
 export default function App() {
   const defaultModel = PROVIDERS.anthropic.models[0];
+  const privateMode = isPrivateInstance();
   const store = useConversations(defaultModel);
   const narrow = useNarrow();
   const { conversation, settings, thread } = store;
@@ -488,6 +508,33 @@ export default function App() {
   const activeSysPrompt = conversation?.systemPrompt ?? "";
   const hasKey = !provider.needsKey || Boolean(settings.keys[settings.providerId]?.trim());
   const lastAssistantId = [...thread].reverse().find((m) => m.role === "assistant")?.id;
+
+  /*
+   * Private build: no session, no app — and no "continue without an account"
+   * door either, which is what let a stranger past the login screen.
+   */
+  if (privateMode && !syncApi.session) {
+    return (
+      <LoginScreen
+        configured={syncApi.configured}
+        error={syncApi.error}
+        busy={false}
+        onSignIn={syncApi.signIn}
+        onSignUp={syncApi.signUp}
+        onGoogle={syncApi.signInWithGoogle}
+        googleReady={syncApi.googleAvailable}
+        privateMode
+        onLocal={() => {}}
+        onClearError={syncApi.clearError}
+      />
+    );
+  }
+
+  // A signed-in account that is not the owner is turned away rather than
+  // handed the owner's balance.
+  if (privateMode && syncApi.session && !isOwnerEmail(syncApi.session.user.email)) {
+    return <PrivateNotice />;
+  }
 
   if (syncApi.configured && !syncApi.session && !localMode) {
     return (
