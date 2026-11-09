@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { formatElapsed } from "../lib/utils";
+import { t } from "../lib/i18n";
 
 /**
  * The line under a reply: how long it took, or how long it is taking.
@@ -69,7 +70,7 @@ export function ReplyClock({ startedAt, streaming, elapsedMs, words = 0 }: Props
   return (
     <span className={`reply-clock${streaming ? " live" : ""}`} aria-live="off">
       {streaming && (
-        <span className="reply-clock-state">{composing ? "Thinking" : "Answering"}</span>
+        <span className="reply-clock-state">{composing ? t("reply.thinking") : t("reply.answering")}</span>
       )}
       {composing && (
         <span className="reply-clock-dots" aria-hidden="true">
@@ -84,7 +85,7 @@ export function ReplyClock({ startedAt, streaming, elapsedMs, words = 0 }: Props
         <>
           <span className="reply-clock-dot">·</span>
           <span className="reply-clock-n">
-            {words.toLocaleString()} {words === 1 ? "word" : "words"}
+            {words === 1 ? t("reply.word", { n: words }) : t("reply.words", { n: words.toLocaleString() })}
           </span>
         </>
       )}

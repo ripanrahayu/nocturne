@@ -67,7 +67,10 @@ ok(
 );
 ok("only this subtree re-renders on a tick", !/ProgressiveText/.test(src("src/App.tsx")));
 
-ok("the clock says Thinking before any text", /composing \? "Thinking" : "Answering"/.test(clock));
+ok(
+  "the clock says Thinking before any text",
+  /composing \? t\("reply\.thinking"\) : t\("reply\.answering"\)/.test(clock),
+);
 ok("it shows breathing dots while composing", /reply-clock-dots/.test(clock) && /reply-clock-dots/.test(css));
 ok("the dots respect reduced motion", /prefers-reduced-motion/.test(css));
 

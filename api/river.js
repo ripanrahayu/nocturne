@@ -106,7 +106,20 @@ const DIAG_COLUMNS = [
   "reasoning_tokens",
   "request_shape",
   "prompt_head",
+  "discarded",
 ];
+
+/**
+ * Did this reply derail? Same threshold the client applies, so a row marked
+ * discarded here is a reply the app actually threw away.
+ *
+ * Short replies are exempt: a greeting is not enough text to judge, and a
+ * single quoted phrase in another script is normal.
+ */
+function looksDerailed(contentChars, foreignChars) {
+  if (contentChars < 320) return false;
+  return foreignChars / contentChars > 0.12;
+}
 
 async function insertUsage(url, serviceKey, row) {
   const res = await fetch(`${url}/rest/v1/river_usage`, {
@@ -450,8 +463,13 @@ export default async function handler(req, res) {
       request_chars: requestedChars,
       request_shape: requestShape,
       prompt_head: promptHead,
-      request_shape: requestShape,
-      prompt_head: promptHead,
+      /*
+       * Same rule the client uses to reject a reply: a heavy share of CJK or
+       * Cyrillic in an otherwise Latin answer means the model derailed. Kept
+       * in one place conceptually even though the code differs slightly
+       * (this runs while forwarding bytes, the client after the turn ends).
+       */
+      discarded: looksDerailed(watch.content, watch.cjk),
     });
     res.end();
   }

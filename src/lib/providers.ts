@@ -39,7 +39,7 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
   },
   river: {
     id: "river",
-    label: "River (test balance)",
+    label: "River",
     baseUrl: RIVER_PROXY_PATH,
     protocol: "openai",
     exactPath: true,

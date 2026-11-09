@@ -75,13 +75,25 @@ export function UsagePanel({ onClose }: Props) {
     const refused = list.filter((r) => r.status === 403);
     const failed = list.filter((r) => r.status !== 200 && r.status !== 403);
 
-    const inputTokens = ok.reduce((a, r) => a + r.input_tokens, 0);
-    const outputTokens = ok.reduce((a, r) => a + r.output_tokens, 0);
-    const cost = ok.reduce((a, r) => a + Number(r.cost_usd), 0);
+    /*
+     * A derailed reply is thrown away before it is read, but it is still
+     * billed. Counting it as "spent" made the numbers look absurd (most of
+     * the output tokens were nonsense); counting it as "wasted" says what
+     * actually happened.
+     */
+    const kept = ok.filter((r) => !r.discarded);
+    const wasted = ok.filter((r) => r.discarded);
+
+    const inputTokens = kept.reduce((a, r) => a + r.input_tokens, 0);
+    const outputTokens = kept.reduce((a, r) => a + r.output_tokens, 0);
+    const cost = kept.reduce((a, r) => a + Number(r.cost_usd), 0);
+
+    const wastedCost = wasted.reduce((a, r) => a + Number(r.cost_usd), 0);
+    const wastedTokens = wasted.reduce((a, r) => a + r.input_tokens + r.output_tokens, 0);
 
     // Split per day so a spike is obvious against the days around it.
     const byDay = new Map<string, { calls: number; cost: number; tokens: number }>();
-    for (const r of ok) {
+    for (const r of kept) {
       const key = new Date(r.created_at).toISOString().slice(0, 10);
       const e = byDay.get(key) ?? { calls: 0, cost: 0, tokens: 0 };
       e.calls += 1;
@@ -92,7 +104,7 @@ export function UsagePanel({ onClose }: Props) {
     const days = [...byDay.entries()].sort((a, b) => (a[0] < b[0] ? 1 : -1)).slice(0, 14);
 
     const byModel = new Map<string, { calls: number; cost: number }>();
-    for (const r of ok) {
+    for (const r of kept) {
       const e = byModel.get(r.model) ?? { calls: 0, cost: 0 };
       e.calls += 1;
       e.cost += Number(r.cost_usd);
@@ -101,7 +113,10 @@ export function UsagePanel({ onClose }: Props) {
 
     return {
       total: list.length,
-      calls: ok.length,
+      calls: kept.length,
+      wastedCalls: wasted.length,
+      wastedCost,
+      wastedTokens,
       refused: refused.length,
       failed: failed.length,
       inputTokens,
@@ -212,6 +227,22 @@ export function UsagePanel({ onClose }: Props) {
                 </strong>
                 <span className="usage-note">
                   {stats.failed > 0 ? `${stats.failed} failed` : "no failed calls"}
+                </span>
+              </div>
+              {/*
+                Billed, but thrown away before anyone could read it. Shown
+                apart from Spent so a run of derailed replies is obvious
+                instead of quietly inflating the token count.
+              */}
+              <div className={"usage-card" + (stats.wastedCalls ? " wasted" : "")}>
+                <span className="usage-label">Wasted</span>
+                <strong className={"usage-value" + (stats.wastedCalls ? " danger" : "")}>
+                  {money(stats.wastedCost)}
+                </strong>
+                <span className="usage-note">
+                  {stats.wastedCalls
+                    ? `${stats.wastedCalls} discarded · ${short(stats.wastedTokens)} tokens`
+                    : "nothing discarded"}
                 </span>
               </div>
             </section>

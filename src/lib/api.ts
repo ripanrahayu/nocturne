@@ -133,11 +133,20 @@ async function readError(res: Response): Promise<string> {
   return `${detail} — ${explanation}`;
 }
 
-/** Split an SSE stream into event payloads. */
+/**
+ * Split an SSE stream into event payloads.
+ *
+ * A consumer that stops early (the derailed-reply detector) needs the
+ * connection actually closed, not just ignored: leaving it open lets the model
+ * keep generating, and those tokens are billed whether or not anyone reads
+ * them. The finally block cancels when the loop was left unfinished, and only
+ * releases the lock when the stream ended on its own.
+ */
 async function* sseEvents(res: Response, signal: AbortSignal): AsyncGenerator<string> {
   const reader = res.body!.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let finished = false;
   try {
     while (true) {
       if (signal.aborted) return;
@@ -156,8 +165,10 @@ async function* sseEvents(res: Response, signal: AbortSignal): AsyncGenerator<st
         }
       }
     }
+    finished = true;
   } finally {
-    reader.releaseLock();
+    if (finished) reader.releaseLock();
+    else await reader.cancel().catch(() => {});
   }
 }
 
@@ -298,11 +309,23 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
   // cleanly for a paragraph and then derail into mixed-script noise; the user
   // should be told rather than handed the noise as if it were an answer.
   let seen = "";
+  /*
+   * A derailed reply can be spotted long before the model runs out of room.
+   * Waiting for the turn to end means paying for every remaining token of
+   * noise — the derailed calls on this account burned 4,096 output tokens
+   * each. Checking as the text arrives lets the request be cut short, which is
+   * the difference between a few wasted cents and a wasted balance.
+   *
+   * The check is throttled: it walks the whole buffer, so running it on every
+   * delta would cost more than the tokens it saves.
+   */
+  let nextGarbledCheck = 400;
+  let derailed = false;
 
   const finish = (reason?: string) => {
     h.onUsage({ inputTokens, outputTokens, costUsd: priceFor(req.model, inputTokens, outputTokens) });
     h.onDone(reason);
-    if (reason !== "aborted" && h.onGarbled && looksGarbled(seen)) h.onGarbled();
+    if (reason !== "aborted" && h.onGarbled && (derailed || looksGarbled(seen))) h.onGarbled();
   };
 
   try {
@@ -342,6 +365,30 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
         if (typeof delta === "string" && delta) h.onDelta(delta);
         if (choice?.finish_reason) stopReason = choice.finish_reason;
         if (choice?.delta?.content) seen += choice.delta.content;
+
+        /*
+         * Cut the request off the moment the reply is clearly derailed. The
+         * server is still generating; aborting stops the billing for tokens
+         * nobody will ever read.
+         */
+        if (!derailed && seen.length >= nextGarbledCheck) {
+          nextGarbledCheck = seen.length + 400;
+          if (looksGarbled(seen)) {
+            derailed = true;
+            h.onGarbled?.();
+            h.onUsage({
+              inputTokens,
+              outputTokens,
+              costUsd: priceFor(req.model, inputTokens, outputTokens),
+            });
+            /*
+             * Cancelling the reader closes the connection, which is what tells
+             * the server to stop generating. Merely leaving the loop would
+             * leave it producing tokens nobody will read, and they are billed.
+             */
+            return;
+          }
+        }
         if (evt.error) {
           h.onError(evt.error.message ?? "Stream error");
           return;

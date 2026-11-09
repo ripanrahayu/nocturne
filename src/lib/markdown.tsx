@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { tokenize } from "./highlight";
 
 /**
  * A deliberately small markdown renderer — no dependencies, tuned for chat output.
@@ -107,6 +108,13 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
     [],
   );
 
+  /*
+   * Tokenised once per render of this block, not per keystroke: a streaming
+   * reply re-renders this often, and re-lexing a long file on every frame is
+   * what makes a highlighter feel slow on a phone.
+   */
+  const tokens = useMemo(() => tokenize(code, lang), [code, lang]);
+
   const copy = () => {
     void navigator.clipboard?.writeText(code).then(() => {
       setCopied(true);
@@ -124,7 +132,13 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
         </button>
       </div>
       <pre className="code-block">
-        <code>{code}</code>
+        <code>
+          {tokens.map((t, i) => (
+            <span key={i} className={`tok-${t.kind}`}>
+              {t.text}
+            </span>
+          ))}
+        </code>
       </pre>
     </div>
   );

@@ -1,0 +1,171 @@
+/*
+ * Light theme.
+ *
+ * The whole app already paints through the ink-* custom properties, so a theme
+ * is a palette swap rather than a second stylesheet: set the same names to
+ * warmer, darker values and every panel, border and shadow follows.
+ *
+ * The scale inverts on purpose. --ink-900 must stay "the page behind
+ * everything" and --ink-100 "the text you read", whichever way the palette
+ * leans; hard-coding a light palette as ink-100 = #111 would have made every
+ * border and muted label wrong in one sweep.
+ *
+ * Ember stays the accent, darkened slightly so it still passes contrast against
+ * paper — the dark theme's #e8734a is too pale to read on white.
+ */
+
+html[data-theme="light"] {
+  --ink-950: #ffffff;
+  --ink-900: #faf8f5;
+  --ink-850: #f5f2ec;
+  --ink-800: #efeae2;
+  --ink-750: #e8e2d8;
+  --ink-700: #ddd5c8;
+  --ink-600: #c9bfae;
+  --ink-500: #a99c87;
+  --ink-400: #7d7263;
+  --ink-300: #635a4d;
+  --ink-200: #443d33;
+  --ink-100: #241f19;
+  --paper: #16120e;
+
+  --ember: #c4562b;
+  --ember-soft: #a8451f;
+  --ember-dim: #de7a52;
+  --moss: #4d6b3f;
+  --error: #c0382c;
+
+  color-scheme: light;
+}
+
+/*
+ * The dark theme leaned on translucent white for every raised surface. On paper
+ * that reads as grey smudges, so the same elements get a solid warm white and a
+ * real shadow instead.
+ */
+html[data-theme="light"] body {
+  background: var(--ink-900);
+  color: var(--ink-100);
+}
+
+html[data-theme="light"] .topbar,
+html[data-theme="light"] .sidebar {
+  background: color-mix(in srgb, var(--ink-950) 88%, transparent);
+  border-color: var(--ink-700);
+}
+
+html[data-theme="light"] .model-pill,
+html[data-theme="light"] .effort-pill,
+html[data-theme="light"] .user-bubble {
+  background: var(--ink-950);
+  border-color: var(--ink-700);
+}
+
+html[data-theme="light"] .model-pill:hover {
+  background: var(--ink-850);
+  border-color: var(--ink-600);
+}
+
+html[data-theme="light"] .conv-row:hover,
+html[data-theme="light"] .conv-row.active {
+  background: var(--ink-800);
+}
+
+html[data-theme="light"] .composer {
+  background: var(--ink-950);
+  border-color: var(--ink-700);
+}
+
+/* Code keeps a dark surface on purpose: syntax colours are chosen for it, and
+   inverting them would make every keyword unreadable. */
+html[data-theme="light"] .code-wrap {
+  background: #1b1b21;
+  border-color: #2e2e36;
+}
+
+html[data-theme="light"] .code-wrap code {
+  color: #e4e4ea;
+}
+
+/*
+ * The theme toggle. Two states in one control, because a second settings tab
+ * for one switch is more navigation than the decision deserves.
+ */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink-200);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.theme-toggle:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+html[data-theme="light"] .theme-toggle {
+  background: var(--ink-950);
+  border-color: var(--ink-700);
+  color: var(--ink-200);
+}
+
+html[data-theme="light"] .theme-toggle:hover {
+  background: var(--ink-850);
+  border-color: var(--ink-600);
+}
+
+/*
+ * System preference is a starting point, not a lock: the stored choice wins so
+ * someone whose phone switches at sunset does not get a surprise.
+ */
+@media (prefers-color-scheme: light) {
+  html[data-theme="auto"] {
+    color-scheme: light;
+  }
+}
+
+/* Theme picker: three options, one of which is current. */
+.theme-choices {
+  display: flex;
+  gap: 8px;
+}
+
+.theme-choice {
+  flex: 1;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink-200);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.theme-choice:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.theme-choice.active {
+  border-color: color-mix(in srgb, var(--ember) 55%, transparent);
+  background: color-mix(in srgb, var(--ember) 16%, transparent);
+  color: var(--ink-100);
+}
+
+html[data-theme="light"] .theme-choice {
+  background: var(--ink-950);
+  border-color: var(--ink-700);
+}
+
+html[data-theme="light"] .theme-choice.active {
+  border-color: color-mix(in srgb, var(--ember) 55%, transparent);
+  background: color-mix(in srgb, var(--ember) 10%, transparent);
+}

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { Attachment } from "../lib/types";
 import { estimateTokens, readFileAsAttachment } from "../lib/utils";
 import { supportsVision } from "../lib/providers";
-import { IconPaperclip, IconSend, IconSlash, IconStop, IconX } from "./Icons";
+import { useDictation } from "../lib/dictation";
+import { t } from "../lib/i18n";
+import { IconMic, IconPaperclip, IconSend, IconSlash, IconStop, IconX } from "./Icons";
 
 interface Props {
   onSend: (text: string, attachments: Attachment[]) => void;
@@ -13,6 +15,8 @@ interface Props {
   draft: string;
   setDraft: (v: string) => void;
   onOpenLibrary: () => void;
+  /** BCP-47 tag for dictation, following the interface language. */
+  dictationLang?: string;
   /**
    * Bumped when something outside the composer filled the draft (a suggestion
    * card, a saved preset). Filling the box and stopping there left people
@@ -34,12 +38,22 @@ export function Composer({
   draft,
   setDraft,
   onOpenLibrary,
+  dictationLang = "id-ID",
   model,
 }: Props) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
+
+  /*
+   * Dictation appends to whatever is already typed rather than replacing it:
+   * people speak a sentence and then type a file name, or the other way
+   * round. A space separates the two so words do not fuse.
+   */
+  const dictation = useDictation((text) => {
+    setDraft((draft ? draft.replace(/\s*$/, " ") : "") + text + " ");
+  }, dictationLang);
 
   useEffect(() => {
     const ta = taRef.current;
@@ -147,7 +161,7 @@ export function Composer({
           ref={taRef}
           data-fill-tick={fillTick}
           value={draft}
-          placeholder="Ask anything…"
+          placeholder={t("composer.placeholder")}
           rows={1}
           disabled={disabled}
           onChange={(e) => setDraft(e.target.value)}
@@ -175,6 +189,12 @@ export function Composer({
           }}
         />
 
+        {(dictation.interim || dictation.error) && (
+          <p className={`dictation-note${dictation.error ? " bad" : ""}`} role="status">
+            {dictation.error ?? dictation.interim}
+          </p>
+        )}
+
         <div className="composer-row">
           <input
             ref={fileRef}
@@ -186,7 +206,7 @@ export function Composer({
           />
           <button
             className="icon-btn"
-            title="Attach images or text files"
+            title={t("composer.attach")}
             onClick={() => fileRef.current?.click()}
             disabled={busy}
           >
@@ -199,6 +219,21 @@ export function Composer({
           >
             <IconSlash size={16} />
           </button>
+          {/*
+            Hidden entirely when the browser has no speech engine (Firefox).
+            A control that exists but does nothing is worse than no control.
+          */}
+          {dictation.supported && (
+            <button
+              className={`icon-btn mic-btn${dictation.listening ? " live" : ""}`}
+              title={dictation.listening ? t("composer.stopDictate") : t("composer.dictate")}
+              aria-pressed={dictation.listening}
+              onClick={dictation.toggle}
+              disabled={busy}
+            >
+              <IconMic size={16} />
+            </button>
+          )}
 
           <span className="composer-hint">
             {nearLimit ? (

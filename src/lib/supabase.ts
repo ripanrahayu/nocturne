@@ -355,6 +355,13 @@ export interface UsageRow {
   cost_usd: number | string;
   duration_ms: number;
   created_at: string;
+  /**
+   * Set when the reply was thrown away as derailed. Optional because the
+   * column is added by a migration: reading it before it exists would break
+   * the whole page, and this screen must keep working for an operator who
+   * has not run the latest SQL yet.
+   */
+  discarded?: boolean | null;
 }
 
 /**
@@ -364,7 +371,7 @@ export interface UsageRow {
  */
 export async function fetchUsage(session: Session, limit = 500): Promise<UsageRow[]> {
   const rows = await request<UsageRow[]>(
-    `/rest/v1/river_usage?select=id,email,model,status,input_tokens,output_tokens,cost_usd,duration_ms,created_at` +
+    `/rest/v1/river_usage?select=id,email,model,status,input_tokens,output_tokens,cost_usd,duration_ms,created_at,discarded` +
       `&order=created_at.desc&limit=${limit}`,
     { token: session.access_token },
   );

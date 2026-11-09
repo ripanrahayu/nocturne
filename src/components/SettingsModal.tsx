@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { safeTemperature } from "../lib/providers";
+import { saveTheme, storedTheme, THEME_LABEL, type Theme } from "../lib/theme";
+import { useInstall } from "../lib/install";
+import { getLang, setLang, LANG_LABEL, t, type Lang } from "../lib/i18n";
 import type { ProviderId, Settings } from "../lib/types";
 import { PROVIDERS } from "../lib/providers";
 import { listOllamaModels, listOpenAiModels } from "../lib/api";
@@ -16,10 +19,13 @@ interface Props {
   activeModel?: string;
 }
 
-type Tab = "provider" | "generation" | "data";
+type Tab = "provider" | "generation" | "appearance" | "data";
 
 export function SettingsModal({ settings, onChange, onClose, onExport, onImport, onWipe, activeModel }: Props) {
   const [tab, setTab] = useState<Tab>("provider");
+  const [theme, setTheme] = useState<Theme>(() => storedTheme());
+  const install = useInstall();
+  const [lang, setLangState] = useState<Lang>(() => getLang());
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [probeMsg, setProbeMsg] = useState<string | null>(null);
   const provider = PROVIDERS[settings.providerId];
@@ -58,6 +64,9 @@ export function SettingsModal({ settings, onChange, onClose, onExport, onImport,
             </button>
             <button className={`tab${tab === "generation" ? " active" : ""}`} onClick={() => setTab("generation")}>
               Generation
+            </button>
+            <button className={`tab${tab === "appearance" ? " active" : ""}`} onClick={() => setTab("appearance")}>
+              Appearance
             </button>
             <button className={`tab${tab === "data" ? " active" : ""}`} onClick={() => setTab("data")}>
               Data
@@ -188,6 +197,79 @@ export function SettingsModal({ settings, onChange, onClose, onExport, onImport,
                       </>
                     )}
                   </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {tab === "appearance" && (
+            <>
+              <div className="field">
+                <label>{t("settings.language")}</label>
+                <div className="theme-choices" role="radiogroup" aria-label="Language">
+                  {(["en", "id"] as Lang[]).map((l) => (
+                    <button
+                      key={l}
+                      role="radio"
+                      aria-checked={lang === l}
+                      className={`theme-choice${lang === l ? " active" : ""}`}
+                      onClick={() => {
+                        setLang(l);
+                        setLangState(l);
+                      }}
+                    >
+                      {LANG_LABEL[l]}
+                    </button>
+                  ))}
+                </div>
+                <p className="hint">Changes the interface only, not the model's answers.</p>
+              </div>
+
+              <div className="field">
+                <label>{t("settings.theme")}</label>
+                <div className="theme-choices" role="radiogroup" aria-label="Theme">
+                  {(["dark", "light", "auto"] as Theme[]).map((choice) => (
+                    <button
+                      key={choice}
+                      role="radio"
+                      aria-checked={theme === choice}
+                      className={`theme-choice${theme === choice ? " active" : ""}`}
+                      onClick={() => {
+                        setTheme(choice);
+                        // Saved immediately: a theme that only applies after
+                        // pressing Save is a theme you cannot judge.
+                        saveTheme(choice);
+                      }}
+                    >
+                      {t(`theme.${choice}`)}
+                    </button>
+                  ))}
+                </div>
+                <p className="hint">
+                  Auto follows your system setting, including when it changes at sunset.
+                </p>
+              </div>
+
+              {/* Installing is the difference between a tab you lose and an app. */}
+              {install.installed ? (
+                <div className="field">
+                  <label>{t("settings.install")}</label>
+                  <p className="hint">Running as an installed app.</p>
+                </div>
+              ) : install.available ? (
+                <div className="field">
+                  <label>{t("settings.install")}</label>
+                  <button className="btn primary" onClick={() => void install.install()}>
+                    {t("settings.installBtn")}
+                  </button>
+                  <p className="hint">Opens full screen, with its own icon, and works offline.</p>
+                </div>
+              ) : (
+                <div className="field">
+                  <label>Install</label>
+                  <p className="hint">
+                    Open this page in Chrome or Safari and use "Add to Home Screen" to install it.
+                  </p>
                 </div>
               )}
             </>

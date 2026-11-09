@@ -1239,3 +1239,163 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .reply-clock-dots i { animation: none; opacity: 0.6; }
 }
+
+/* ------------------------- topbar on a narrow phone ---------------------- */
+
+/*
+ * Three pills, two icon buttons and a spacer shared one row on a 360px screen.
+ * None of them could shrink — a flex item's default min-width is its content —
+ * so instead of getting shorter, they overlapped each other. The fix is to let
+ * every participant shrink and to give the model name an ellipsis, so the row
+ * stays on one line and loses a character rather than a whole control.
+ */
+.topbar {
+  min-width: 0;
+  gap: 8px;
+}
+
+.topbar > * {
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.model-pill {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.model-pill select {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+.effort-pill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+/*
+ * Below 480px something has to give. The effort pill is the least costly to
+ * drop: its setting also lives in Settings, and the model name is the one the
+ * user actually reads while chatting.
+ */
+@media (max-width: 480px) {
+  .topbar .effort-pill {
+    display: none;
+  }
+  .model-pill select {
+    max-width: 34vw;
+  }
+}
+
+@media (max-width: 380px) {
+  .topbar {
+    gap: 6px;
+    padding: 0 10px;
+  }
+  .topbar .icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+  .model-pill {
+    padding: 6px 8px;
+  }
+  .model-pill select {
+    max-width: 30vw;
+    font-size: 12px;
+  }
+}
+
+/* ------------------------ the user's own bubble -------------------------- */
+
+/*
+ * A column flex box stretches its children, so every message filled the whole
+ * width no matter how short it was — a two-word "lanjut" got the same card as
+ * a paragraph, which reads as a form field rather than something you said.
+ *
+ * A bubble should size to its words, the way a chat app does, while a long
+ * message still wraps at a comfortable measure instead of running the full
+ * width of a wide monitor.
+ */
+.msg.user .msg-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.user-bubble {
+  /*
+   * fit-content is what makes the card hug the text; the max-width stops a
+   * long message from turning into one very wide line on a desktop.
+   */
+  width: fit-content;
+  max-width: min(100%, 42rem);
+  text-align: left;
+}
+
+/* On a phone the bubble should still not touch both edges. */
+@media (max-width: 640px) {
+  .user-bubble {
+    max-width: 88%;
+  }
+}
+
+/* --------------------------- syntax colours ------------------------------ */
+
+/*
+ * Code keeps a dark surface in both themes. Syntax palettes are tuned for one
+ * background; flipping a light theme behind them turns every string and keyword
+ * into a low-contrast pastel.
+ */
+.code-block {
+  color: #d6d3cd;
+}
+
+.tok-keyword { color: #e58d6a; }
+.tok-string  { color: #9cbf7a; }
+.tok-comment { color: #6b6b78; font-style: italic; }
+.tok-number  { color: #d9b06a; }
+.tok-fn      { color: #8fb3d9; }
+.tok-punct   { color: #a8a4b5; }
+.tok-plain   { color: inherit; }
+
+/* ------------------------------ dictation -------------------------------- */
+
+.mic-btn.live {
+  color: var(--ember);
+  background: color-mix(in srgb, var(--ember) 16%, transparent);
+  animation: mic-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes mic-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ember) 42%, transparent); }
+  50%      { box-shadow: 0 0 0 5px transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mic-btn.live { animation: none; }
+}
+
+.dictation-note {
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink-300);
+  background: rgba(255, 255, 255, 0.04);
+  font-style: italic;
+}
+
+.dictation-note.bad {
+  font-style: normal;
+  color: #ffd8a8;
+  background: rgba(255, 169, 77, 0.12);
+}

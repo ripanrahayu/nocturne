@@ -1,0 +1,180 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+/**
+ * Dictation through the browser's own speech recognition.
+ *
+ * No audio leaves the device for our own servers — there are none. On Chrome and
+ * Safari the engine is the platform's (Google or Apple), which is the same thing
+ * the phone keyboard already does, and it is the only way to get dictation on
+ * the web without shipping a model.
+ *
+ * Handles the parts of the Web Speech API that actually differ between browsers:
+ *
+ * - Firefox has no implementation at all, so `supported` is false and the caller
+ *   hides the button rather than offering a dead control.
+ * - `continuous` is ignored by Safari, so recognition stops after a pause. It is
+ *   restarted while the user still wants to talk, otherwise dictation would end
+ *   after the first sentence.
+ * - An interim transcript is shown as it is spoken; only finals are committed,
+ *   so the caret does not fight the user's typing.
+ */
+
+type SpeechRecognitionLike = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+  onresult: ((e: any) => void) | null;
+  onerror: ((e: any) => void) | null;
+  onend: (() => void) | null;
+};
+
+function getRecognition(): (new () => SpeechRecognitionLike) | null {
+  const w = window as any;
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+export interface Dictation {
+  supported: boolean;
+  listening: boolean;
+  /** text recognised but not yet committed, for a live preview */
+  interim: string;
+  error: string | null;
+  start: () => void;
+  stop: () => void;
+  toggle: () => void;
+}
+
+/**
+ * @param onText called with each finished phrase, to be appended to the draft
+ * @param lang BCP-47 tag; the browser needs one and guesses badly when it is
+ *   missing, producing English transcriptions of Indonesian speech
+ */
+export function useDictation(onText: (text: string) => void, lang = "id-ID"): Dictation {
+  const [listening, setListening] = useState(false);
+  const [interim, setInterim] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const rec = useRef<SpeechRecognitionLike | null>(null);
+  /*
+   * Safari ends the session after a pause even with continuous = true. This flag
+   * separates "the engine stopped on its own" from "the user pressed stop", so
+   * only the latter actually ends dictation.
+   */
+  const wantListening = useRef(false);
+  const onTextRef = useRef(onText);
+  onTextRef.current = onText;
+
+  const supported = typeof window !== "undefined" && getRecognition() !== null;
+
+  const stop = useCallback(() => {
+    wantListening.current = false;
+    setInterim("");
+    setListening(false);
+    try {
+      rec.current?.stop();
+    } catch {
+      /* already stopped */
+    }
+  }, []);
+
+  const start = useCallback(() => {
+    const Ctor = getRecognition();
+    if (!Ctor) return;
+    setError(null);
+    wantListening.current = true;
+
+    if (!rec.current) {
+      const r = new Ctor();
+      r.lang = lang;
+      r.continuous = true;
+      r.interimResults = true;
+
+      r.onresult = (e: any) => {
+        let pending = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const result = e.results[i];
+          const text = String(result[0]?.transcript ?? "");
+          if (result.isFinal) {
+            /*
+             * Committed one phrase at a time as it is finalised: waiting for the
+             * whole session would lose everything if the tab were closed.
+             */
+            const clean = text.trim();
+            if (clean) onTextRef.current(clean);
+          } else {
+            pending += text;
+          }
+        }
+        setInterim(pending);
+      };
+
+      r.onerror = (e: any) => {
+        const code = e?.error ?? "unknown";
+        /*
+         * "no-speech" and "aborted" are routine: silence timed out, or we
+         * stopped it ourselves. Reporting those as errors trains people to
+         * ignore the message that matters.
+         */
+        if (code === "no-speech" || code === "aborted") return;
+        if (code === "not-allowed" || code === "service-not-allowed") {
+          setError("Microphone permission was refused.");
+        } else if (code === "network") {
+          setError("Dictation needs a connection on this browser.");
+        } else {
+          setError("Dictation stopped unexpectedly.");
+        }
+        wantListening.current = false;
+        setListening(false);
+      };
+
+      r.onend = () => {
+        setInterim("");
+        // Restart on an automatic end (Safari after a pause) but not on a stop.
+        if (wantListening.current) {
+          try {
+            r.start();
+            return;
+          } catch {
+            /* the engine refused; fall through to stopped */
+          }
+        }
+        setListening(false);
+      };
+
+      rec.current = r;
+    }
+
+    try {
+      rec.current.start();
+      setListening(true);
+    } catch {
+      /*
+       * start() throws if a session is already running. Treat that as "already
+       * listening" rather than an error the user has to dismiss.
+       */
+      setListening(true);
+    }
+  }, [lang]);
+
+  const toggle = useCallback(() => {
+    if (listening) stop();
+    else start();
+  }, [listening, start, stop]);
+
+  // Never leave the microphone open after the composer unmounts.
+  useEffect(
+    () => () => {
+      wantListening.current = false;
+      try {
+        rec.current?.abort();
+      } catch {
+        /* nothing to abort */
+      }
+    },
+    [],
+  );
+
+  return { supported, listening, interim, error, start, stop, toggle };
+}

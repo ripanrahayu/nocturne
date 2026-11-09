@@ -17,6 +17,7 @@ import { streamChat } from "./lib/api";
 import { headAt, pathFromHead } from "./lib/tree";
 import { useSync } from "./lib/sync";
 import { isOwnerEmail, isPrivateInstance } from "./lib/env";
+import { getLang, SPEECH_TAG } from "./lib/i18n";
 
 /**
  * Shown when a model derails mid-answer. The text is discarded rather than
@@ -96,6 +97,7 @@ const STARTERS = [
 export default function App() {
   const defaultModel = PROVIDERS.anthropic.models[0];
   const privateMode = isPrivateInstance();
+  const lang = getLang();
   const store = useConversations(defaultModel);
   const narrow = useNarrow();
   const { conversation, settings, thread } = store;
@@ -200,8 +202,20 @@ export default function App() {
   const runTurn = useCallback(
     async (convId: string, parentId: string | null, userMsg: Message, history: Message[]) => {
       const modelId = store.conversations.find((c) => c.id === convId)?.model ?? defaultModel;
-      const sysPrompt =
+      const ownPrompt =
         store.conversations.find((c) => c.id === convId)?.systemPrompt || settings.systemPrompt;
+      /*
+       * The interface language is also the language to answer in. Without this,
+       * picking Indonesian only translated the buttons while every reply stayed
+       * in English, which is not what the setting means. An explicit system
+       * prompt wins, since someone who wrote instructions has already said what
+       * they want.
+       */
+      const sysPrompt = ownPrompt.trim()
+        ? ownPrompt
+        : lang === "id"
+          ? "Jawab dalam bahasa Indonesia yang natural, kecuali pengguna memakai bahasa lain."
+          : "";
 
       store.addMessage(convId, userMsg, parentId);
 
@@ -756,6 +770,7 @@ export default function App() {
           setDraft={setDraft}
           fillTick={fillTick}
           model={model}
+          dictationLang={SPEECH_TAG[lang]}
           onOpenLibrary={() => setLibraryOpen(true)}
         />
       </main>
