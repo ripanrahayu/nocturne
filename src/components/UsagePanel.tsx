@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { IconRefresh, IconX } from "./Icons";
 import { loadSession, fetchUsage, type UsageRow } from "../lib/supabase";
+import { getLang, t } from "../lib/i18n";
 
 /**
  * The owner's view of the shared River balance.
@@ -25,16 +26,21 @@ function short(n: number) {
   return String(n);
 }
 
+/*
+ * "4m ago" in the reader's language. Kept short on purpose: this sits in a row
+ * of numbers, and "4 menit yang lalu" would push the row onto a second line.
+ */
 function when(iso: string) {
   const d = new Date(iso);
+  const id = getLang() === "id";
   const mins = Math.round((Date.now() - d.getTime()) / 60000);
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return id ? "baru saja" : "just now";
+  if (mins < 60) return id ? `${mins}m lalu` : `${mins}m ago`;
   const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
+  if (hrs < 24) return id ? `${hrs}j lalu` : `${hrs}h ago`;
   const days = Math.round(hrs / 24);
-  if (days < 7) return `${days}d ago`;
-  return d.toLocaleDateString();
+  if (days < 7) return id ? `${days}h lalu` : `${days}d ago`;
+  return d.toLocaleDateString(id ? "id-ID" : "en-GB", { day: "numeric", month: "short" });
 }
 
 interface Props {
@@ -155,8 +161,8 @@ export function UsagePanel({ onClose }: Props) {
       >
         <header className="usage-head">
           <div>
-            <p className="usage-eyebrow">River test balance</p>
-            <h2 className="usage-title">Usage</h2>
+            <p className="usage-eyebrow">{t("usage.balance")}</p>
+            <h2 className="usage-title">{t("usage.title")}</h2>
           </div>
           <div className="usage-head-actions">
             <button
@@ -176,7 +182,7 @@ export function UsagePanel({ onClose }: Props) {
 
         {error && <p className="usage-error">{error}</p>}
 
-        {rows === null && <p className="usage-empty">Reading the ledger…</p>}
+        {rows === null && <p className="usage-empty">{t("usage.reading")}</p>}
 
         {rows !== null && (
           <>
@@ -189,19 +195,15 @@ export function UsagePanel({ onClose }: Props) {
               <div>
                 {stats.refused > 0 ? (
                   <>
-                    <strong>{stats.refused} call(s) were refused.</strong>{" "}
-                    Someone tried the shared balance with an account that is not on the
-                    allowlist. Nothing was spent.
+                    <strong>{t("usage.refusedN", { n: stats.refused })}</strong>
                   </>
                 ) : stats.calls > 0 ? (
                   <>
-                    <strong>Only you have used this balance.</strong> No refused attempts,
-                    no other accounts.
+                    <strong>{t("usage.onlyYou")}</strong>
                   </>
                 ) : (
                   <>
-                    <strong>No usage recorded yet.</strong> Send a message with the River
-                    provider and it will show up here.
+                    <strong>{t("usage.noneYet")}</strong>
                   </>
                 )}
               </div>
@@ -209,24 +211,24 @@ export function UsagePanel({ onClose }: Props) {
 
             <section className="usage-cards">
               <div className="usage-card">
-                <span className="usage-label">Spent</span>
+                <span className="usage-label">{t("usage.spent")}</span>
                 <strong className="usage-value">{money(stats.cost)}</strong>
-                <span className="usage-note">{stats.calls} calls</span>
+                <span className="usage-note">{t("usage.calls", { n: stats.calls })}</span>
               </div>
               <div className="usage-card">
-                <span className="usage-label">Tokens</span>
+                <span className="usage-label">{t("usage.tokens")}</span>
                 <strong className="usage-value">{short(stats.inputTokens + stats.outputTokens)}</strong>
                 <span className="usage-note">
-                  {short(stats.inputTokens)} in · {short(stats.outputTokens)} out
+                  {t("usage.io", { in: short(stats.inputTokens), out: short(stats.outputTokens) })}
                 </span>
               </div>
               <div className="usage-card">
-                <span className="usage-label">Refused</span>
+                <span className="usage-label">{t("usage.refused")}</span>
                 <strong className={"usage-value" + (stats.refused ? " danger" : "")}>
                   {stats.refused}
                 </strong>
                 <span className="usage-note">
-                  {stats.failed > 0 ? `${stats.failed} failed` : "no failed calls"}
+                  {stats.failed > 0 ? t("usage.failedN", { n: stats.failed }) : t("usage.noFailed")}
                 </span>
               </div>
               {/*
@@ -235,27 +237,27 @@ export function UsagePanel({ onClose }: Props) {
                 instead of quietly inflating the token count.
               */}
               <div className={"usage-card" + (stats.wastedCalls ? " wasted" : "")}>
-                <span className="usage-label">Wasted</span>
+                <span className="usage-label">{t("usage.wasted")}</span>
                 <strong className={"usage-value" + (stats.wastedCalls ? " danger" : "")}>
                   {money(stats.wastedCost)}
                 </strong>
                 <span className="usage-note">
                   {stats.wastedCalls
-                    ? `${stats.wastedCalls} discarded · ${short(stats.wastedTokens)} tokens`
-                    : "nothing discarded"}
+                    ? t("usage.discardedN", { n: stats.wastedCalls, t: short(stats.wastedTokens) })
+                    : t("usage.nothingDiscarded")}
                 </span>
               </div>
             </section>
 
             {others.size > 0 && (
               <p className="usage-kicker">
-                Other accounts seen: {[...others].join(", ")}
+                {t("usage.otherAccounts", { list: [...others].join(", ") })}
               </p>
             )}
 
             {stats.days.length > 0 && (
               <section className="usage-block">
-                <h3>Last two weeks</h3>
+                <h3>{t("usage.lastTwoWeeks")}</h3>
                 <div className="usage-bars">
                   {stats.days.map(([day, d]) => (
                     <div className="usage-bar-row" key={day}>
@@ -277,7 +279,7 @@ export function UsagePanel({ onClose }: Props) {
 
             {stats.models.length > 0 && (
               <section className="usage-block">
-                <h3>By model</h3>
+                <h3>{t("usage.byModel")}</h3>
                 <ul className="usage-list">
                   {stats.models.map(([model, m]) => (
                     <li key={model}>
@@ -293,7 +295,7 @@ export function UsagePanel({ onClose }: Props) {
 
             {stats.recent.length > 0 && (
               <section className="usage-block">
-                <h3>Recent calls</h3>
+                <h3>{t("usage.recent")}</h3>
                 <ul className="usage-log">
                   {stats.recent.map((r) => (
                     <li key={r.id} className={r.status === 403 ? "refused" : r.status === 200 ? "" : "failed"}>
@@ -313,10 +315,7 @@ export function UsagePanel({ onClose }: Props) {
               </section>
             )}
 
-            <p className="usage-foot">
-              Only your own rows are visible: the table is protected by row level security,
-              and writes happen server-side with the service key.
-            </p>
+            <p className="usage-foot">{t("usage.foot")}</p>
           </>
         )}
       </div>

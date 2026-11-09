@@ -75,8 +75,7 @@ export function ShareModal({ session, conversation, messages, onClose }: Props) 
 
         <div className="modal-body">
           <p className="hint">
-            Anyone with the link can read a copy of the messages shown here. They cannot change it,
-            and later messages are not added. API keys and account details are never included.
+            {t("share.explain")}
           </p>
 
           <button className="btn primary" disabled={busy || messages.length === 0} onClick={share}>

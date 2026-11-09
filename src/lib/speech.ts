@@ -82,6 +82,12 @@ export function useSpeech(lang: string): Speaking {
        * silent rather than wrong-sounding. Falling through to the language match
        * is the safer failure.
        */
+      /*
+       * Resolving to null is not a failure: an utterance with no explicit voice
+       * is spoken by the engine's default, which is the right behaviour when a
+       * device has no pack for the chosen language at all. Storing a hard null
+       * and refusing to speak was what left the strip on "waiting" forever.
+       */
       const chosen = getVoiceURI();
       const preferred = chosen ? all.find((v) => v.voiceURI === chosen) : undefined;
       const exact = all.find((v) => v.lang.replace("_", "-") === lang);
@@ -90,7 +96,14 @@ export function useSpeech(lang: string): Speaking {
     };
     pick();
     window.speechSynthesis.addEventListener("voiceschanged", pick);
+    /*
+     * Some Android builds fire voiceschanged before the listener is attached,
+     * or never fire it at all until something has been spoken. Polling twice
+     * after mount costs nothing and covers both.
+     */
+    const timers = [setTimeout(pick, 120), setTimeout(pick, 900)];
     return () => {
+      timers.forEach(clearTimeout);
       window.speechSynthesis.removeEventListener("voiceschanged", pick);
       window.speechSynthesis.cancel();
     };
@@ -105,26 +118,63 @@ export function useSpeech(lang: string): Speaking {
   const speak = useCallback(
     (id: string, text: string) => {
       if (!supported) return;
-      // Starting a new reply must not talk over the old one.
-      window.speechSynthesis.cancel();
+      const synth = window.speechSynthesis;
+      // Chrome stays paused after a cancel; without this the next read is silent.
+      synth.cancel();
+      synth.resume();
       const pieces = chunk(spokenText(text));
       if (pieces.length === 0) return;
 
+      /*
+       * If the list is still empty, look once more right now. getVoices() is
+       * synchronous, so this is cheap and usually succeeds by the time the user
+       * has tapped anything.
+       */
+      if (!voice.current) {
+        const all = synth.getVoices();
+        voice.current = all.find((v) => v.lang.replace("_", "-").startsWith(lang.slice(0, 2))) ?? null;
+      }
+
       setSpeakingId(id);
       const voiced = voice.current;
+      let failed = false;
       pieces.forEach((piece, i) => {
         const u = new SpeechSynthesisUtterance(piece);
-        if (voiced) u.voice = voiced;
-        u.lang = voiced?.lang ?? lang;
+        /*
+         * A voice belongs to the language it was installed for. Assigning an
+         * Indonesian voice while lang says en-US makes the engine reject the
+         * utterance on some builds, so the voice decides the language when there
+         * is one, and the preference only fills the gap.
+         */
+        if (voiced) {
+          u.voice = voiced;
+          u.lang = voiced.lang;
+        } else {
+          u.lang = lang;
+        }
         u.rate = RATE_VALUE[getSpeechRate()];
         if (i === pieces.length - 1) {
           // Only the last piece clears the state, otherwise the button would
           // flip back to "read" while the rest is still being spoken.
           u.onend = () => setSpeakingId(null);
         }
-        u.onerror = () => setSpeakingId(null);
-        window.speechSynthesis.speak(u);
+        u.onerror = () => {
+          failed = true;
+          setSpeakingId(null);
+        };
+        synth.speak(u);
       });
+
+      /*
+       * Some engines accept speak() and then drop the queue silently: no start,
+       * no end, no error. Rather than leave a dead strip running, check shortly
+       * after that anything is actually happening and clear the state if not, so
+       * the button returns to "read" instead of freezing on "waiting".
+       */
+      setTimeout(() => {
+        if (failed) return;
+        if (!synth.speaking && !synth.pending && !synth.paused) setSpeakingId(null);
+      }, 2500);
     },
     [supported, lang],
   );

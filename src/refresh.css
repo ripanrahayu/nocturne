@@ -2419,3 +2419,96 @@ body {
     max-width: 100%;
   }
 }
+
+/* ===================== message layout, v13 feedback ===================== */
+
+/*
+ * The date appears once per day, as a divider, instead of on every message.
+ * A pill in the middle of the thread is the only place a full date can sit
+ * without competing with the content on either side.
+ */
+.day-sep {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 26px 0 12px;
+  position: relative;
+}
+.day-sep::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: 1px;
+  background: var(--ink-800);
+}
+.day-sep span {
+  position: relative;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--ink-900);
+  border: 1px solid var(--ink-800);
+  font-size: 11px;
+  color: var(--ink-400);
+  letter-spacing: 0.02em;
+}
+
+/* Timestamps under a user bubble, right-aligned to match it. */
+.user-when {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+  padding-inline: 4px;
+}
+
+/*
+ * One metadata line under an assistant reply. It replaced a header row plus a
+ * separate pill below the text, which on a phone read as two unrelated rows of
+ * numbers.
+ */
+.reply-meta {
+  margin-top: 6px;
+}
+.meta-one {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 6px;
+  font-size: 11px;
+  color: var(--ink-500);
+  line-height: 1.5;
+}
+.meta-one .msg-clock {
+  font-variant-numeric: tabular-nums;
+}
+.meta-sep {
+  color: var(--ink-700);
+}
+/* Numbers inside the metadata line should not shout. */
+.meta-one .tok-in,
+.meta-one .tok-out,
+.meta-one .tok-cost {
+  font-size: 11px;
+  color: var(--ink-500);
+}
+.meta-one .tok-sep {
+  display: none;
+}
+
+/* ======================= usage panel top spacing ======================== */
+
+/*
+ * The sheet opens under a bar that stays visible, so "RIVER TEST BALANCE" sat
+ * directly beneath the menu and plus buttons and looked like it had slid under
+ * them. Push the sheet clear of the bar instead of padding one label.
+ */
+.usage-modal {
+  margin-top: 54px;
+  max-height: calc(100dvh - 74px);
+}
+@media (max-width: 520px) {
+  .usage-modal {
+    margin-top: 48px;
+    max-height: calc(100dvh - 60px);
+  }
+}

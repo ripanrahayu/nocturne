@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { Composer } from "./components/Composer";
 import { MessageView } from "./components/MessageView";
@@ -48,6 +48,19 @@ import {
   type Project,
 } from "./lib/features";
 import { ArtifactPanel } from "./components/ArtifactPanel";
+
+/**
+ * "9 Nov 2026" for the divider above each day of messages, in the interface
+ * language. Dates are the one place a locale guess is safe: the browser knows
+ * the month names and their order.
+ */
+function dayLabel(ts: number): string {
+  return new Date(ts).toLocaleDateString(getLang() === "id" ? "id-ID" : "en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
 import { ProjectsModal } from "./components/ProjectsModal";
 import { ShareModal } from "./components/ShareModal";
 import { ModelSheet } from "./components/ModelSheet";
@@ -135,6 +148,8 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [sysOpen, setSysOpen] = useState(false);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
+  /* Bumped when a reply starts being read, so the composer stops listening. */
+  const [speakTick, setSpeakTick] = useState(0);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
   const [chatMenuOpen, setChatMenuOpen] = useState(false);
@@ -957,7 +972,22 @@ export default function App() {
             </div>
           ) : (
             <div className="thread">
-              {thread.map((m) => (
+              {thread.map((m, i) => {
+                /*
+                 * A date divider, only when the day changes. Repeating the date
+                 * next to every message is noise; showing it nowhere loses the
+                 * thread of a long conversation. One per day is both.
+                 */
+                const prev = thread[i - 1];
+                const newDay =
+                  !prev || new Date(prev.createdAt).toDateString() !== new Date(m.createdAt).toDateString();
+                return (
+                <Fragment key={m.id}>
+                {newDay && (
+                  <div className="day-sep">
+                    <span>{dayLabel(m.createdAt)}</span>
+                  </div>
+                )}
                 <MessageView
                   key={m.id}
                   conversation={conversation!}
@@ -970,7 +1000,16 @@ export default function App() {
                   onSwitchBranch={(id) => conversation && store.switchBranch(conversation.id, id)}
                   onDeleteBranch={(id) => conversation && store.deleteBranch(conversation.id, id)}
                   speaking={speech.speakingId === m.id}
-                  onSpeak={(text) => speech.speak(m.id, text)}
+                  /*
+                   * Reading aloud must not compete with dictation: both use the
+                   * platform audio path, and on Android starting one while the
+                   * other is live leaves the mic strip on screen forever. The
+                   * mic lives inside Composer, so this raises a flag it watches.
+                   */
+                  onSpeak={(text) => {
+                    setSpeakTick((n) => n + 1);
+                    speech.speak(m.id, text);
+                  }}
                   onStopSpeak={speech.stop}
                   followUps={suggestions}
                   onFollowUp={(q) => void send(q, [])}
@@ -986,7 +1025,9 @@ export default function App() {
                     showToast(t("app.savedToLibrary"));
                   }}
                 />
-              ))}
+                </Fragment>
+                );
+              })}
             </div>
           )}
         </div>
@@ -1005,6 +1046,7 @@ export default function App() {
           fillTick={fillTick}
           model={model}
           dictationLang={SPEECH_TAG[lang]}
+          muteDictation={speakTick}
           onOpenLibrary={() => setLibraryOpen(true)}
         />
       </main>
@@ -1065,11 +1107,11 @@ export default function App() {
         <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && setSysOpen(false)}>
           <div className="modal" style={{ maxWidth: 540 }}>
             <div className="modal-head">
-              <div className="modal-title">System prompt</div>
+              <div className="modal-title">{t("sysp.title")}</div>
             </div>
             <div className="modal-body">
               <div className="field">
-                <label>Applies to this conversation</label>
+                <label>{t("sysp.applies")}</label>
                 <textarea
                   className="textarea"
                   autoFocus
@@ -1078,11 +1120,10 @@ export default function App() {
                   onChange={(e) =>
                     store.patchConversation(conversation.id, { systemPrompt: e.target.value })
                   }
-                  placeholder="Leave empty for a plain assistant."
+                  placeholder={t("sysp.placeholder")}
                 />
                 <div className="hint">
-                  ~{Math.ceil((conversation.systemPrompt || "").length / 4)} tokens. A tight system
-                  prompt usually beats a long one.
+                  {t("sysp.tokens", { n: Math.ceil((conversation.systemPrompt || "").length / 4) })}
                 </div>
               </div>
               <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
@@ -1092,10 +1133,10 @@ export default function App() {
                     store.patchConversation(conversation.id, { systemPrompt: settings.systemPrompt })
                   }
                 >
-                  Use default
+                  {t("sysp.useDefault")}
                 </button>
                 <button className="btn primary" onClick={() => setSysOpen(false)}>
-                  Done
+                  {t("sysp.done")}
                 </button>
               </div>
             </div>

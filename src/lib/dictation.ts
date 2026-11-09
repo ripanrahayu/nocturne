@@ -76,6 +76,10 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
 
   const silenceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heardAnything = useRef(false);
+  /* Rolling transcript of the current session, final or interim. */
+  const heardWhole = useRef("");
+  /* True once the current session has handed text to the composer. */
+  const delivered = useRef(false);
   const restartCount = useRef(0);
 
   const clearSilence = () => {
@@ -146,17 +150,31 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
       heardAnything.current = true;
       armSilence();
       let pending = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) {
+      /*
+       * Everything the engine has heard in this session, final or not. Engines
+       * differ wildly here: Chrome Android frequently ends a session having only
+       * ever marked results interim, so a handler that waits for isFinal gets
+       * nothing at all — which is exactly what "I spoke and no text arrived"
+       * was. Keep the lot and emit it when the session closes.
+       */
+      let whole = "";
+      for (let i = 0; i < e.results.length; i++) {
         const result = e.results[i];
         const text = String(result[0]?.transcript ?? "");
+        whole += text;
+        if (i < e.resultIndex) continue;
         if (result.isFinal) {
           const clean = text.trim();
-          if (clean) onTextRef.current(clean);
+          if (clean) {
+            onTextRef.current(clean);
+            delivered.current = true;
+          }
           pending = "";
         } else {
           pending += text;
         }
       }
+      heardWhole.current = whole.trim();
       setInterim(pending);
       setStatus(pending ? "Mendengarkan…" : "Memproses…");
     };
@@ -194,6 +212,16 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
 
     r.onend = () => {
       setInterim("");
+      /*
+       * Nothing was ever marked final, but words were heard. Hand them over
+       * rather than dropping them on the floor: the user spoke, and the draft
+       * staying empty is indistinguishable from a broken microphone.
+       */
+      const loose = heardWhole.current;
+      if (loose && !delivered.current) onTextRef.current(loose);
+      delivered.current = false;
+      heardWhole.current = "";
+
       if (!wantListening.current) {
         clearSilence();
         setListening(false);
@@ -216,6 +244,9 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
         return;
       }
       setStatus(heardAnything.current ? "Mendengarkan…" : "Menunggu suara…");
+      // A restarted session starts clean; otherwise the first phrase is never sent.
+      heardWhole.current = "";
+      delivered.current = false;
       setTimeout(() => {
         if (!wantListening.current) return;
         const next = build();
@@ -254,6 +285,8 @@ export function useDictation(onText: (text: string) => void, lang = "id-ID"): Di
     setInterim("");
     setStatus("Meminta izin mikrofon…");
     heardAnything.current = false;
+    heardWhole.current = "";
+    delivered.current = false;
     restartCount.current = 0;
     wantListening.current = true;
 

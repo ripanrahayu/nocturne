@@ -25,7 +25,24 @@ export function extractCodeBlocks(md: string): CodeBlock[] {
    */
   const fence = /```[ \t]*([\w+#.-]*)[ \t]*\r?\n([\s\S]*?)```/g;
   let m: RegExpExecArray | null;
-  while ((m = fence.exec(md))) blocks.push({ lang: m[1] || "text", code: m[2] });
+  let closedAt = 0;
+  while ((m = fence.exec(md))) {
+    blocks.push({ lang: m[1] || "text", code: m[2] });
+    closedAt = m.index + m[0].length;
+  }
+
+  /*
+   * While a reply is still streaming, its last fence has no closing backticks
+   * yet. Waiting for them means the artifact button appears only when the whole
+   * answer is finished — which on a long reply is at the very end, and reads as
+   * "the button is broken until you send a second message". A block that has
+   * clearly opened is offered straight away; the closing fence only confirms it.
+   */
+  const open = /```[ \t]*([\w+#.-]*)[ \t]*\r?\n([\s\S]+)$/.exec(md.slice(closedAt));
+  if (open && open[2].trim().length > 0) {
+    blocks.push({ lang: open[1] || "text", code: open[2] });
+  }
+
   return blocks;
 }
 

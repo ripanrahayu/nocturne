@@ -221,8 +221,13 @@ const riverReply = (text) => async (href) => {
   const m = src("src/components/MessageView.tsx");
   /* It used to show only on the newest message, which is exactly when you don't
      need it — you need it when you have scrolled back. */
-  ok("every message shows its clock time", /className="msg-when msg-clock"/.test(m));
+  ok("every message shows its clock time", /className="msg-clock"/.test(m));
   ok("it is absolute, not relative", /clockTime\(message\.createdAt\)/.test(m));
+  /* Asking for a label above their own bubble; a right-aligned bubble is
+     already unambiguous, and Claude and Rynex both drop it. */
+  ok("a user message carries no name", !/t\("app\.you"\)/.test(m));
+  ok("the user bubble has its time underneath", /className="user-when"/.test(m));
+  ok("assistant metadata is one line", /className="meta-one"/.test(m));
 }
 
 /* ============================ speech settings ============================ */

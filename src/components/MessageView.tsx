@@ -127,20 +127,18 @@ export function MessageView({
   return (
     <div className={`msg ${message.role}`} data-msg-id={message.id}>
       <div className="msg-meta">
-        <span className="who">
-          {message.role === "user" ? t("app.you") : (meta?.label ?? "Assistant")}
-        </span>
-        {message.usage && <UsageBadge usage={message.usage} model={message.model} />}
+        {/*
+         * A user message has no name. A right-aligned bubble is already
+         * unmistakably yours — Claude, ChatGPT and Rynex all drop the label, and
+         * repeating "You" next to every bubble is noise on a phone.
+         */}
+        {message.role !== "user" && (
+          <span className="who">{meta?.label ?? "Assistant"}</span>
+        )}
         {message.stopReason === "max_tokens" && (
           <span style={{ color: "var(--ember)" }}>· truncated</span>
         )}
         {message.stopReason === "aborted" && <span>· stopped</span>}
-        <span
-          className="msg-when msg-clock"
-          title={relativeTime(message.createdAt)}
-        >
-          · {clockTime(message.createdAt)}
-        </span>
 
         {hasSiblings && (
           <div className="branch-nav" title="Switch between versions">
@@ -231,7 +229,16 @@ export function MessageView({
               </div>
             </div>
           ) : (
-            <div className="user-bubble">{message.content}</div>
+            <>
+              <div className="user-bubble">{message.content}</div>
+              {/* Under the bubble, right-aligned, small and grey — the same
+                  place the assistant's metadata line sits. */}
+              <div className="user-when">
+                <span className="msg-clock" title={relativeTime(message.createdAt)}>
+                  {clockTime(message.createdAt)}
+                </span>
+              </div>
+            </>
           )
         ) : (
           <div className="assistant-body">
@@ -246,16 +253,35 @@ export function MessageView({
               render={(shown) => <Markdown source={shown} />}
             />
             {isStreaming && <span className="caret" />}
-            {(isStreaming || message.elapsedMs != null) && (
-              <div className="reply-meta">
-                <ReplyClock
-                  startedAt={message.createdAt}
-                  streaming={isStreaming}
-                  elapsedMs={message.elapsedMs}
-                  words={countWords(message.content)}
-                />
-              </div>
-            )}
+            {/**
+             * One metadata line, below the message: date and time, elapsed,
+             * words, tokens, cost. It used to be split between a header above
+             * and a pill below, which on a phone reads as two unrelated rows.
+             */}
+            <div className="reply-meta">
+              <span className="meta-one">
+                <span className="msg-clock" title={relativeTime(message.createdAt)}>
+                  {clockTime(message.createdAt)}
+                </span>
+                {(isStreaming || message.elapsedMs != null) && (
+                  <>
+                    <span className="meta-sep">·</span>
+                    <ReplyClock
+                      startedAt={message.createdAt}
+                      streaming={isStreaming}
+                      elapsedMs={message.elapsedMs}
+                      words={countWords(message.content)}
+                    />
+                  </>
+                )}
+                {message.usage && (
+                  <>
+                    <span className="meta-sep">·</span>
+                    <UsageBadge usage={message.usage} model={message.model} />
+                  </>
+                )}
+              </span>
+            </div>
           </div>
         )}
       </div>

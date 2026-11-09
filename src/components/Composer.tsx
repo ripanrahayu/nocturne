@@ -18,6 +18,12 @@ interface Props {
   /** BCP-47 tag for dictation, following the interface language. */
   dictationLang?: string;
   /**
+   * Changes whenever a reply starts being read aloud. Dictation and speech
+   * share the platform audio path on Android, and leaving the mic live while
+   * the phone talks back leaves the listening strip on screen indefinitely.
+   */
+  muteDictation?: number;
+  /**
    * Bumped when something outside the composer filled the draft (a suggestion
    * card, a saved preset). Filling the box and stopping there left people
    * unsure whether it had been sent, so the caret is moved to the end and the
@@ -43,6 +49,7 @@ export function Composer({
   setDraft,
   onOpenLibrary,
   dictationLang = "id-ID",
+  muteDictation = 0,
   model,
   onOpenModel,
   modelLabel,
@@ -76,6 +83,17 @@ export function Composer({
     const base = draftRef.current;
     setDraft((base ? base.replace(/\s*$/, " ") : "") + text + " ");
   }, dictationLang);
+
+  /*
+   * Speaking over the microphone produces nothing usable: the recogniser hears
+   * the phone and transcribes the reply into the draft. It also strands the
+   * listening strip, which is what "waiting for a voice" forever looked like.
+   */
+  useEffect(() => {
+    if (muteDictation > 0) dictation.stop();
+    // dictation.stop is stable; re-running on every render would cut real input.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [muteDictation]);
 
   useEffect(() => {
     const ta = taRef.current;
@@ -319,7 +337,7 @@ export function Composer({
         </div>
       </div>
       <div className="disclaimer">
-        Nocturne stores everything locally. Responses come from the provider you configured.
+        {t("foot.local")}
       </div>
     </div>
   );

@@ -43,33 +43,27 @@ export function AboutModal({
             </span>
             <div>
               <div className="about-name">Nocturne</div>
-              <div className="about-version">Version {version}</div>
+              <div className="about-version">{t("about.version", { v: version })}</div>
             </div>
           </div>
 
-          <p className="about-lede">
-            A local-first chat client with branching conversations and a prompt library. Bring your
-            own key, or use the built-in gateway.
-          </p>
+          <p className="about-lede">{t("about.intro")}</p>
 
           <section className="about-section">
             <h3>{t("about.whereData")}</h3>
             <ul className="about-list">
+              {/* Plain words, not browser jargon: "localStorage" and
+                  "row-level security" mean nothing to the person reading this,
+                  and this dialog is the only place that explains what leaves
+                  the device. */}
+              <li>{t("about.stays")}</li>
+              <li>{t("about.sent")}</li>
               <li>
-                <strong>Stays on this device.</strong> Conversations, prompts and API keys live in
-                this browser's localStorage. Keys are never uploaded.
-              </li>
-              <li>
-                <strong>Sent to your provider.</strong> The model you pick receives the messages of
-                the conversation you are in, and nothing else.
-              </li>
-              <li>
-                <strong>Synced, if signed in.</strong>{" "}
                 {signedInEmail
-                  ? `Conversations are synced to the Nocturne project for ${signedInEmail}, protected by row-level security.`
+                  ? t("about.syncedOn", { email: signedInEmail })
                   : syncConfigured
-                    ? "Sign in to sync conversations. Without an account, nothing leaves this device except the chat request itself."
-                    : "Sync is not configured in this build, so nothing leaves this device except the chat request itself."}
+                    ? t("about.syncedOff")
+                    : t("about.syncedNone")}
               </li>
             </ul>
           </section>
@@ -87,15 +81,12 @@ export function AboutModal({
               </div>
               <div>
                 <dt>{t("about.account")}</dt>
-                <dd>{signedInEmail ?? "Not signed in"}</dd>
+                <dd>{signedInEmail ?? t("about.noAccount")}</dd>
               </div>
             </dl>
           </section>
 
-          <p className="about-foot">
-            No analytics, no tracking, no third-party scripts. Built as a personal client, shared as
-            is.
-          </p>
+          <p className="about-foot">{t("about.footer")}</p>
         </div>
       </div>
     </div>

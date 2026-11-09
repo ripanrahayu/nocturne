@@ -137,19 +137,25 @@ export function ArtifactPanel({ blocks, onClose }: Props) {
       </div>
 
       <div className={`artifacts-body${shown ? " previewing" : ""}`}>
-        {shown ? (
-          <iframe
-            /*
-             * No allow-same-origin: the frame gets an opaque origin, so the
-             * document cannot touch this app's storage, cookies or session.
-             * That restriction is the whole reason running it is acceptable.
-             */
-            sandbox="allow-scripts allow-modals allow-popups"
-            srcDoc={previewDocument(active)}
-            title={active.title}
-            className="artifacts-frame"
-          />
-        ) : (
+        {/*
+         * Both views stay mounted and only one is hidden. Swapping the iframe
+         * out on every tab change reloads the document, which throws away its
+         * state: a calculator showed 20 and 15, and came back as 0 and 0 after
+         * one look at the code. Hiding it keeps what the user was doing.
+         */}
+        <iframe
+          /*
+           * No allow-same-origin: the frame gets an opaque origin, so the
+           * document cannot touch this app's storage, cookies or session.
+           * That restriction is the whole reason running it is acceptable.
+           */
+          sandbox="allow-scripts allow-modals allow-popups"
+          srcDoc={previewDocument(active)}
+          title={active.title}
+          className="artifacts-frame"
+          style={shown ? undefined : { display: "none" }}
+        />
+        <div className="artifacts-code-wrap" style={shown ? { display: "none" } : undefined}>
           <pre className="artifacts-code">
             <code>
               {tokenize(active.code, active.lang).map((tok, i) => (
@@ -159,7 +165,7 @@ export function ArtifactPanel({ blocks, onClose }: Props) {
               ))}
             </code>
           </pre>
-        )}
+        </div>
       </div>
     </aside>
   );
