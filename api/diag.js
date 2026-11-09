@@ -55,7 +55,7 @@ export default async function handler(req, res) {
    */
   try {
     const recent = await fetch(
-      `${url}/rest/v1/river_usage?select=id,email,model,status,input_tokens,output_tokens,cost_usd,created_at` +
+      `${url}/rest/v1/river_usage?select=id,email,model,status,input_tokens,output_tokens,cost_usd,created_at,content_chars,reasoning_chars,foreign_chars,request_chars,reasoning_tokens` +
         `&order=created_at.desc&limit=20`,
       { headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}` } },
     );
