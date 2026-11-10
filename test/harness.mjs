@@ -1,7 +1,11 @@
 // Shared jsdom harness for the Nocturne UI tests.
 import { JSDOM } from "jsdom";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 let bootCount = 0;
+const BUILD_DIR = fileURLToPath(new URL("../.test-build", import.meta.url));
 
 export async function boot({ respond, storage, route, hash, login, session, narrow, lang } = {}) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
@@ -136,9 +140,14 @@ export async function boot({ respond, storage, route, hash, login, session, narr
   };
   console.warn = () => {};
 
-  // Cache-bust so a test may boot several times in one process; a plain
-  // import() is cached by Node and would leave the app running only once.
-  await import("../.test-build/main.js?boot=" + ++bootCount);
+  // Cache-bust so a test may boot several times in one process. The build
+  // keeps one file per module, and Node caches each by resolved path, so a
+  // query on main.js alone would skip dependency side effects (e.g. the
+  // OAuth-redirect consumer). Import every boot from its own copy instead,
+  // kept inside the repo so bare imports still resolve against node_modules.
+  const bootDir = path.join(BUILD_DIR, "..", ".test-boots", `${process.pid}-${++bootCount}`);
+  fs.cpSync(BUILD_DIR, bootDir, { recursive: true });
+  await import(pathToFileURL(path.join(bootDir, "main.js")).href);
   await new Promise((r) => setTimeout(r, 400));
 
   const root = document.getElementById("root");

@@ -296,7 +296,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
             {t("lib.exportPresets")}
           </button>
           <button className="btn primary" onClick={onClose}>
-            Done
+            {t("lib.done")}
           </button>
         </div>
       </div>
