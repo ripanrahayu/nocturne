@@ -763,7 +763,7 @@ export function SettingsModal({
 
         <div className="modal-foot">
           <button className="btn primary" onClick={onClose}>
-            Done
+            {t("lib.done")}
           </button>
         </div>
       </div>

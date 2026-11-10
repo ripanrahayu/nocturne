@@ -135,10 +135,10 @@ function MessageViewInner({
         {message.role !== "user" && (
           <span className="who">{meta?.label ?? "Assistant"}</span>
         )}
-        {message.stopReason === "max_tokens" && (
-          <span style={{ color: "var(--ember)" }}>· truncated</span>
+        {(message.stopReason === "max_tokens" || message.stopReason === "length") && (
+          <span style={{ color: "var(--ember)" }}>· {t("msg.truncated")}</span>
         )}
-        {message.stopReason === "aborted" && <span>· stopped</span>}
+        {message.stopReason === "aborted" && <span>· {t("msg.stopped")}</span>}
 
         {hasSiblings && (
           <div className="branch-nav" title="Switch between versions">

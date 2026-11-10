@@ -287,7 +287,7 @@ export function useSync({
     return () => {
       if (pushTimer.current) window.clearTimeout(pushTimer.current);
     };
-  }, [store.conversations, session, runSync]);
+  }, [store.conversations, store.presets, session, runSync]);
 
   // Pull on sign-in, on tab focus, and when the network comes back.
   useEffect(() => {

@@ -58,5 +58,6 @@ await t5.wait(400);
 ok("plain visit still boots", !!t5.dom.window.document.querySelector("#root"), "");
 ok("plain visit has no session", !t5.dom.window.localStorage.getItem("nocturne.session.v1"));
 
-const pass = t2.report() && t3.report() && t4.report() && t5.report();
-process.exit(pass ? 0 : 1);
+// report() returns the number of failures, like every other suite here.
+const failed = t2.report() + t3.report() + t4.report() + t5.report();
+process.exit(failed ? 1 : 0);
