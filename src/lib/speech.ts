@@ -71,6 +71,9 @@ export function useSpeech(lang: string, onNoVoice?: () => void): Speaking {
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const supported = typeof window !== "undefined" && "speechSynthesis" in window;
   const voice = useRef<SpeechSynthesisVoice | null>(null);
+  /* Bumped on every speak()/stop(), so events from a cancelled read cannot
+     reset the state of the read that replaced it. */
+  const readSession = useRef(0);
 
   /*
    * Voices load asynchronously. Picking one at mount usually gets an empty list,
@@ -117,6 +120,7 @@ export function useSpeech(lang: string, onNoVoice?: () => void): Speaking {
 
   const stop = useCallback(() => {
     if (!supported) return;
+    readSession.current++;
     window.speechSynthesis.cancel();
     setSpeakingId(null);
   }, [supported]);
@@ -125,6 +129,7 @@ export function useSpeech(lang: string, onNoVoice?: () => void): Speaking {
     (id: string, text: string) => {
       if (!supported) return;
       const synth = window.speechSynthesis;
+      const session = ++readSession.current;
       // Chrome stays paused after a cancel; without this the next read is silent.
       synth.cancel();
       synth.resume();
@@ -176,9 +181,14 @@ export function useSpeech(lang: string, onNoVoice?: () => void): Speaking {
         if (i === pieces.length - 1) {
           // Only the last piece clears the state, otherwise the button would
           // flip back to "read" while the rest is still being spoken.
-          u.onend = () => setSpeakingId(null);
+          u.onend = () => {
+            if (readSession.current === session) setSpeakingId(null);
+          };
         }
         u.onerror = () => {
+          // cancel() for a newer read fires error events on these utterances;
+          // they must not reset the read that replaced them.
+          if (readSession.current !== session) return;
           failed = true;
           setSpeakingId(null);
         };
@@ -192,6 +202,7 @@ export function useSpeech(lang: string, onNoVoice?: () => void): Speaking {
        * the button returns to "read" instead of freezing on "waiting".
        */
       setTimeout(() => {
+        if (readSession.current !== session) return;
         if (failed) return;
         if (synth.speaking || synth.pending || synth.paused) return;
         /*

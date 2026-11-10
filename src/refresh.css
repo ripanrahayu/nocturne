@@ -374,6 +374,14 @@ body {
 /* ------------------------------- modals --------------------------------- */
 
 .modal-backdrop {
+  /* Same overlay geometry as .scrim; without it the backdrop joins the .app
+     flex row and the sheet renders inline instead of above the chat. */
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 50;
+  padding: 20px;
   background: rgba(6, 5, 5, 0.72);
   backdrop-filter: blur(6px);
   animation: fade 0.18s ease;
