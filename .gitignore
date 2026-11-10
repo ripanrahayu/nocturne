@@ -12,3 +12,4 @@ dist
 !.env.example
 .tmp
 .deploy-result.json
+.test-boots/
