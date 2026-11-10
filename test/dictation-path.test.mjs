@@ -79,6 +79,66 @@ const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
     /recording\.current\?\.cancel\(\)/.test(dictation) && /rec\.current\?\.abort\(\)/.test(dictation),
     "one of the two cleanup paths is missing",
   );
+
+  /*
+   * The dead engine is remembered across visits.
+   *
+   * On this device it fails on every single session — forty identical aborts in
+   * one log. Losing the first press of every visit to re-learn that would make
+   * the button feel broken even when the upload path works.
+   */
+  ok(
+    "the dead engine is remembered across visits",
+    /readBrowserDead\(\)/.test(dictation) && /localStorage\.setItem\(DEAD_KEY/.test(dictation),
+    "the fact is not persisted, so every visit wastes a press",
+  );
+  ok(
+    "the remembered fact is written when the engine dies",
+    /browserDead\.current = true;\s*\n\s*writeBrowserDead\(\)/.test(dictation),
+    "the fact is never stored",
+  );
+
+  /*
+   * A permanent write-off with no way back is worse than the bug it avoids: a
+   * browser update, or the same account in Chrome on the same phone, can bring
+   * the recogniser back.
+   */
+  ok(
+    "there is a way to forget the decision",
+    /export function resetBrowserDead\(\)/.test(dictation),
+    "no way back from the remembered decision",
+  );
+  ok(
+    "the settings screen exposes that way back",
+    /resetBrowserDead\(\)/.test(src("src/components/SettingsModal.tsx")),
+    "the reset exists but nothing calls it",
+  );
+
+  /*
+   * localStorage throws in some private modes and WebViews. This runs during
+   * render, so an unguarded access would take the whole composer down.
+   */
+  ok(
+    "localStorage access is guarded",
+    /try \{\s*\n\s*return window\.localStorage\.getItem\(DEAD_KEY\)/.test(dictation),
+    "an unguarded read can throw during render",
+  );
+}
+
+/* ------------------------------------------- the probe stops looping */
+
+{
+  const page = src("public/mic-check.html");
+  /*
+   * The page used to retry forever, which on this device buried the one useful
+   * line under forty identical rounds of failure.
+   */
+  ok("the probe gives up after a few attempts", /MAX_ATTEMPTS/.test(page));
+  ok(
+    "the probe states a conclusion instead of looping",
+    /KESIMPULAN/.test(page),
+    "the page still leaves the reader to interpret the log",
+  );
 }
 
 /* ------------------------------------------------- the diagnostic page */

@@ -75,6 +75,53 @@ export interface Dictation {
 /** No audible speech at all within this window ends the session with a message. */
 const SILENCE_MS = 8000;
 
+/**
+ * Whether the platform recogniser has already been caught failing.
+ *
+ * Kept in localStorage rather than memory because the failure is a property of
+ * the device, not of the visit: Android WebView exposes the API and then refuses
+ * to use it, every time, until the browser is a different one. Stored under its
+ * own key so clearing the chat data does not resurrect the problem.
+ *
+ * Every access is guarded: this runs at render time, and a browser that throws
+ * on localStorage (private mode, some WebViews) must not take the composer down
+ * with it. A read that fails is treated as "not known to be dead", which is the
+ * safe default — it costs one failed attempt, not a broken button.
+ */
+const DEAD_KEY = "nocturne.dictation.browserDead";
+
+function readBrowserDead(): boolean {
+  try {
+    return window.localStorage.getItem(DEAD_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeBrowserDead(): void {
+  try {
+    window.localStorage.setItem(DEAD_KEY, "1");
+  } catch {
+    /* Nothing to do: the in-memory ref still carries the fact for this visit. */
+  }
+}
+
+/**
+ * Forget that the engine was dead, so it is tried again.
+ *
+ * Exported because the fact is remembered across visits and something has to be
+ * able to undo it: a browser update, or the same account opened in Chrome on the
+ * same device, can genuinely bring the recogniser back, and a permanent
+ * write-off with no way back would be worse than the bug it avoids.
+ */
+export function resetBrowserDead(): void {
+  try {
+    window.localStorage.removeItem(DEAD_KEY);
+  } catch {
+    /* nothing stored */
+  }
+}
+
 export function useDictation(
   onText: (text: string) => void,
   lang = "id-ID",
@@ -101,8 +148,13 @@ export function useDictation(
    * A ref, not state, because `onend` reads it outside render while deciding
    * whether to hand over to the upload path. The tick exists only to force the
    * re-render that recomputes `mode`.
+   *
+   * Remembered across visits as well, because on this phone the engine fails on
+   * every single session — 40 ms in, twenty-four times in a row in one log. Making
+   * someone lose the first press of every visit to re-learn something already
+   * known is not a fallback, it is a ritual.
    */
-  const browserDead = useRef(false);
+  const browserDead = useRef<boolean>(readBrowserDead());
   const [, setBrowserDeadTick] = useState(0);
   const wantListening = useRef(false);
   const onTextRef = useRef(onText);
@@ -162,6 +214,19 @@ export function useDictation(
    *
    * Once the engine has proved itself dead, the browser path is abandoned for
    * the rest of the session rather than retried on every press.
+   */
+  /*
+   * Which path the next press takes.
+   *
+   * `supported` alone is not enough to prefer the browser. On Android WebView
+   * `getRecognition()` returns a constructor that yields an object which aborts
+   * within 40 ms and never records anything — so it looked usable, the browser
+   * path was chosen every time, and a correctly configured upload path was never
+   * reached. That is why a working key changed nothing.
+   *
+   * Once the engine has proved itself dead the browser path is abandoned, and the
+   * fact outlives the visit, so the first press of the next visit already goes to
+   * the upload path.
    */
   const serverReady = transcriptionReady(settings);
   const mode: "browser" | "server" = serverReady && (browserDead.current || !supported) ? "server" : "browser";
@@ -390,6 +455,7 @@ export function useDictation(
          * object that only looks like one.
          */
         browserDead.current = true;
+        writeBrowserDead();
         if (serverReady) {
           setError(null);
           setStatus("Pengenal suara browser tidak aktif — beralih ke transkripsi.");

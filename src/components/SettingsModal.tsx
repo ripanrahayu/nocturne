@@ -21,6 +21,7 @@ import {
   transcriptionSettings,
   type TranscriptionProviderId,
 } from "../lib/transcribe";
+import { resetBrowserDead } from "../lib/dictation";
 import { listOllamaModels, listOpenAiModels } from "../lib/api";
 import { IconTrash, IconX } from "./Icons";
 import type { Memory } from "../lib/features";
@@ -69,6 +70,8 @@ export function SettingsModal({
    * offering a switch that silently does nothing on this browser.
    */
   const recorderOk = recordingSupported();
+  /* Only drives the confirmation label on the reset button. */
+  const [engineReset, setEngineReset] = useState(false);
   const [tab, setTab] = useState<Tab>("provider");
   const [fontSize, setFontSize] = useState<FontSize>(getFontSize());
   const [rate, setRate] = useState<SpeechRate>(getSpeechRate());
@@ -317,6 +320,21 @@ export function SettingsModal({
                     ? "Used when this browser has no speech recogniser of its own. The recording goes straight to the provider below with your key — nothing passes through our server."
                     : "This browser cannot record audio, so this cannot be used here. The microphone key on your keyboard still works."}
                 </div>
+                {/*
+                  A way back from a remembered decision.
+
+                  The app writes off a recogniser that has failed repeatedly, so
+                  the next visit does not waste a press on it. That is right until
+                  the browser is updated or the same account is opened elsewhere on
+                  the same phone, at which point the write-off would be permanent
+                  with no way to undo it — which is worse than the bug it avoids.
+                */}
+                <button type="button" className="btn ghost btn-sm" onClick={() => {
+                  resetBrowserDead();
+                  setEngineReset(true);
+                }}>
+                  {engineReset ? "Forgotten — the browser recogniser will be tried again" : "Forget that the browser recogniser failed"}
+                </button>
               </div>
 
               {tr.enabled && (

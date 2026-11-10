@@ -228,27 +228,45 @@ function build(lang) {
     log("onend   (teks terakhir: «" + heardEl.textContent + "»)", "warn");
     rec = null;
     /*
-     * One retry on a new object, so a single short session does not end the
-     * test. No silent restart loops: this page is for reading, not listening
-     * forever.
+     * A couple of retries on fresh objects, then stop.
+     *
+     * The comment here used to promise no silent restart loop, and the code then
+     * looped until the user pressed stop — on a device where the engine dies in
+     * 40 ms that produced forty identical rounds and buried the one line that
+     * mattered. Three attempts is enough to tell "one bad session" from "this
+     * engine never works", and the conclusion is printed when they run out.
      */
-    if (want) {
-      log("mengulang sesi baru…");
+    if (want && attempts < MAX_ATTEMPTS) {
+      attempts += 1;
+      log("mengulang sesi baru… (" + attempts + "/" + MAX_ATTEMPTS + ")");
       setTimeout(() => want && start(lang), 250);
-    } else {
-      goBtn.disabled = false;
-      stopBtn.disabled = true;
+      return;
+    }
+    want = false;
+    goBtn.disabled = false;
+    stopBtn.disabled = true;
+    if (attempts >= MAX_ATTEMPTS && heardEl.textContent === "—") {
+      log("", "");
+      log("KESIMPULAN: mesin pengenal suara gagal " + MAX_ATTEMPTS + " kali berturut-turut", "bad");
+      log("tanpa pernah menerima satu kata pun.", "bad");
+      log("Mikrofonnya sendiri bisa direkam (lihat getUserMedia di atas), jadi", "warn");
+      log("yang rusak hanya pengenal suara Google. Pakai transkripsi Groq di app.", "ok");
     }
   };
 
   return r;
 }
 
+/* Attempts before the page stops retrying and states its conclusion. */
+let attempts = 0;
+const MAX_ATTEMPTS = 3;
+
 let lang = "id-ID";
 
 function start(useLang) {
   lang = useLang || lang;
   if (!SR) return;
+  attempts = 0;
   heardEl.textContent = "—";
   want = true;
   goBtn.disabled = true;
