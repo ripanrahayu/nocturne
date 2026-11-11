@@ -1,5 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Sidebar } from "./components/Sidebar";
+import { ChatHistory, type ChatState } from "./components/ChatHistory";
+import { ChatTopbar } from "./components/ChatTopbar";
+import { SettingsScreen } from "./components/SettingsScreen";
+import { LogoMark, Splash, TabBar, type Screen } from "./components/Shell";
 import { Composer } from "./components/Composer";
 import { MessageView } from "./components/MessageView";
 import { SettingsModal } from "./components/SettingsModal";
@@ -9,28 +12,12 @@ import { UsagePanel } from "./components/UsagePanel";
 import { AboutModal } from "./components/AboutModal";
 import { SignedOut } from "./components/SignedOut";
 import { useAuthRoute } from "./lib/authRoute";
-import {
-  IconArtifact,
-  IconChart,
-  IconCopy,
-  IconDownload,
-  IconFolder,
-  IconGear,
-  IconMenu,
-  IconMore,
-  IconPencil,
-  IconPin,
-  IconPlus,
-  IconShare,
-  IconSpark,
-  IconUser,
-} from "./components/Icons";
 import { SavedModal } from "./components/SavedModal";
 import { markdownFilename, toMarkdown } from "./lib/exportmd";
 import { useConversations, uid, wipeLocalData } from "./lib/store";
 import { PROVIDERS, modelInfo, effortOptions, type EffortLevel } from "./lib/providers";
 import { fetchModels } from "./lib/models";
-import type { Attachment, Message, Settings } from "./lib/types";
+import type { Attachment, Conversation, Message, Settings } from "./lib/types";
 import { copyText, downloadFile } from "./lib/utils";
 import { streamChat } from "./lib/api";
 import { headAt, pathFromHead } from "./lib/tree";
@@ -38,7 +25,7 @@ import { useSync } from "./lib/sync";
 import { isOwnerEmail, isPrivateInstance } from "./lib/env";
 import { getLang, SPEECH_TAG, t } from "./lib/i18n";
 import { extractCodeBlocks } from "./lib/markdown";
-import { conversationArtifacts } from "./lib/artifact";
+import { conversationArtifacts, type Artifact } from "./lib/artifact";
 import { currentUserId } from "./lib/supabase";
 import {
   AUTO_CONTINUE_MAX,
@@ -59,7 +46,7 @@ import {
   type Project,
 } from "./lib/features";
 import { ArtifactPanel } from "./components/ArtifactPanel";
-import { TopbarStatus } from "./components/TopbarStatus";
+import { topbarPhase } from "./components/TopbarStatus";
 import { HomeDashboard } from "./components/HomeDashboard";
 
 /**
@@ -157,7 +144,6 @@ export default function App() {
   const narrow = useNarrow();
   const { conversation, settings, thread, saved: savedMessages } = store;
 
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 820);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -183,12 +169,10 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [sysOpen, setSysOpen] = useState(false);
-  const [artifactsOpen, setArtifactsOpen] = useState(false);
   /* Bumped when a reply starts being read, so the composer stops listening. */
   const [speakTick, setSpeakTick] = useState(0);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [modelSheetOpen, setModelSheetOpen] = useState(false);
-  const [chatMenuOpen, setChatMenuOpen] = useState(false);
   const [savedOpen, setSavedOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   /*
@@ -213,25 +197,32 @@ export default function App() {
   const [usageOpen, setUsageOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   /*
-   * The home dashboard: the first screen after signing in, once per tab, and
-   * whenever the logo in the top bar is tapped. Picking or starting a chat
-   * leaves it.
+   * Which screen is showing. The dashboard opens after every sign-in and on a
+   * fresh tab; the other tabs are Artifacts and Settings; "chat" is an open
+   * conversation, where the tab bar steps aside for the composer.
    */
-  const [homeOpen, setHomeOpen] = useState(() => {
+  const [screen, setScreenState] = useState<Screen>(() => {
     try {
-      return !window.sessionStorage.getItem(HOME_SEEN_KEY);
+      return window.sessionStorage.getItem(HOME_SEEN_KEY) ? "chat" : "dashboard";
     } catch {
-      return true;
+      return "dashboard";
     }
   });
-  const leaveHome = useCallback(() => {
-    setHomeOpen(false);
-    try {
-      window.sessionStorage.setItem(HOME_SEEN_KEY, "1");
-    } catch {
-      /* without sessionStorage the dashboard simply shows on every load */
+  /* Bumped on every tab change so the screen's N mark plays its entrance again. */
+  const [screenTick, setScreenTick] = useState(0);
+  const setScreen = useCallback((next: Screen) => {
+    setScreenState(next);
+    setScreenTick((n) => n + 1);
+    if (next === "chat") {
+      try {
+        window.sessionStorage.setItem(HOME_SEEN_KEY, "1");
+      } catch {
+        /* without sessionStorage the dashboard simply shows on every load */
+      }
     }
   }, []);
+  const leaveHome = useCallback(() => setScreen("chat"), [setScreen]);
+  const homeOpen = screen === "dashboard";
 
   const authRoute = useAuthRoute();
   const syncApi = useSync({
@@ -849,7 +840,13 @@ export default function App() {
 
   const newChat = useCallback(() => {
     if (busy) stop();
-    store.newConversation(model, settings.systemPrompt);
+    /*
+     * Reuse an empty chat rather than piling up blank ones: tapping the Chats
+     * tab twice should not leave two "New chat" drafts behind.
+     */
+    const blank = store.conversations.find((c) => Object.keys(c.messages).length === 0);
+    if (blank) store.selectConversation(blank.id);
+    else store.newConversation(model, settings.systemPrompt);
     leaveHome();
   }, [busy, leaveHome, model, settings.systemPrompt, stop, store]);
 
@@ -965,6 +962,39 @@ export default function App() {
         : null
       : conversation.title;
 
+  const syncLabel =
+    syncApi.sync === "syncing"
+      ? t("sync.syncing")
+      : syncApi.sync === "synced"
+        ? t("sync.synced")
+        : syncApi.sync === "offline"
+          ? t("sync.offline")
+          : t("sync.idle");
+
+  const copyChat = async () => {
+    const text = thread
+      .map((m) => `${m.role === "user" ? t("app.you") : "Nocturne"}:\n${m.content}`)
+      .join("\n\n---\n\n");
+    await copyText(text);
+    showToast(t("reply.copiedAll"));
+  };
+
+  /* What each chat in the dashboard history is doing. */
+  const chatStateOf = (c: Conversation): ChatState => {
+    const path = pathFromHead(c);
+    const last = [...path].reverse().find((m) => m.role === "assistant") ?? null;
+    const live = busy && c.id === conversation?.id;
+    const phase = topbarPhase(live, live ? streamText : "", last);
+    if (phase === "running") return { kind: "running", label: t("state.running") };
+    if (phase === "thinking") return { kind: "thinking", label: t("state.thinking") };
+    if (phase === "failed") return { kind: "failed", label: t("state.failed") };
+    if (phase === "stopped") return { kind: "stopped", label: t("state.stopped") };
+    if (last?.stopReason === "length" || last?.stopReason === "max_tokens") {
+      return { kind: "truncated", label: t("state.truncated") };
+    }
+    return { kind: "done", label: t("state.done") };
+  };
+
   /*
    * One fetch per signed-in session, not per message. If it fails the chat still
    * works; losing memory is a degraded state, not a broken one.
@@ -1071,19 +1101,6 @@ export default function App() {
     [store],
   );
 
-  const artifactBlocks = useMemo(
-    () =>
-      thread
-        // The reply still being written is left out until it finishes, so a
-        // half-written page never mounts a frame that reloads on every token.
-        .filter((m) => m.role === "assistant" && !m.error && m.id !== streamId)
-        .flatMap((m) =>
-          extractCodeBlocks(m.content).map((b) => ({ ...b, messageId: m.id })),
-        )
-        .filter((b) => b.code.trim().length >= 12),
-    [thread, streamId],
-  );
-
   /*
    * Deleted artifacts, per conversation, by content id. Kept on this device
    * only: the reply text is untouched, this just hides the tab.
@@ -1095,19 +1112,35 @@ export default function App() {
       return {};
     }
   });
-  const artifacts = useMemo(
-    () =>
-      conversationArtifacts(
-        artifactBlocks,
-        new Set(conversation ? dismissedArtifacts[conversation.id] ?? [] : []),
-      ),
-    [artifactBlocks, conversation?.id, dismissedArtifacts],
-  );
+  /*
+   * The Artifacts tab shows every chat's artifacts, newest chat first. The
+   * reply still being written is left out until it finishes, so a half-written
+   * page never mounts a frame that reloads on every token.
+   */
+  const { artifacts, artifactOwner } = useMemo(() => {
+    const owner = new Map<string, string>();
+    const list: Artifact[] = [];
+    const convs = [...store.conversations].sort((a, b) => b.updatedAt - a.updatedAt);
+    for (const c of convs) {
+      const blocks = pathFromHead(c)
+        .filter((m) => m.role === "assistant" && !m.error && m.id !== streamId)
+        .flatMap((m) => extractCodeBlocks(m.content).map((b) => ({ ...b, messageId: m.id })))
+        .filter((b) => b.code.trim().length >= 12);
+      if (!blocks.length) continue;
+      for (const a of conversationArtifacts(blocks, new Set(dismissedArtifacts[c.id] ?? []))) {
+        if (owner.has(a.id)) continue;
+        owner.set(a.id, c.id);
+        list.push(a);
+      }
+    }
+    return { artifacts: list, artifactOwner: owner };
+  }, [store.conversations, streamId, dismissedArtifacts]);
   const deleteArtifact = useCallback(
     (id: string) => {
-      if (!conversation) return;
+      const convId = artifactOwner.get(id);
+      if (!convId) return;
       setDismissedArtifacts((cur) => {
-        const next = { ...cur, [conversation.id]: [...(cur[conversation.id] ?? []), id] };
+        const next = { ...cur, [convId]: [...(cur[convId] ?? []), id] };
         try {
           localStorage.setItem(DISMISSED_KEY, JSON.stringify(next));
         } catch {
@@ -1117,11 +1150,8 @@ export default function App() {
       });
       showToast(t("art.deleted"));
     },
-    [conversation, showToast],
+    [artifactOwner, showToast],
   );
-  useEffect(() => {
-    if (artifactsOpen && artifacts.length === 0) setArtifactsOpen(false);
-  }, [artifactsOpen, artifacts.length]);
 
   useEffect(() => {
     if (syncApi.session) authRoute.home();
@@ -1131,14 +1161,24 @@ export default function App() {
   /* Signing in (or switching account) in this tab opens on the dashboard. */
   const homeUser = useRef(syncApi.session?.user.id ?? null);
   const firstSyncDone = useRef(false);
+  /* The N splash: on every load and every sign-in, briefly, over the app. */
+  const [splash, setSplash] = useState(true);
+  useEffect(() => {
+    if (!splash) return;
+    const id = window.setTimeout(() => setSplash(false), 900);
+    return () => window.clearTimeout(id);
+  }, [splash]);
   useEffect(() => {
     const id = syncApi.session?.user.id ?? null;
     if (id !== homeUser.current) {
       homeUser.current = id;
       firstSyncDone.current = false;
-      if (id) setHomeOpen(true);
+      if (id) {
+        setScreen("dashboard");
+        setSplash(true);
+      }
     }
-  }, [syncApi.session?.user.id]);
+  }, [syncApi.session?.user.id, setScreen]);
   if (syncApi.sync === "synced" || syncApi.sync === "offline" || syncApi.sync === "error") {
     firstSyncDone.current = true;
   }
@@ -1165,216 +1205,25 @@ export default function App() {
   }
 
   return (
-    <div className="app">
-      <Sidebar
-        conversations={store.conversations}
-        currentId={store.currentId}
-        collapsed={!sidebarOpen}
-        totalUsage={totalUsage}
-        onNew={() => {
-          newChat();
-          if (window.innerWidth <= 820) setSidebarOpen(false);
-        }}
-        onSelect={(id) => {
-          store.selectConversation(id);
-          leaveHome();
-          if (window.innerWidth <= 820) setSidebarOpen(false);
-        }}
-        onDelete={(id) => store.deleteConversation(id, model)}
-        onRename={store.renameConversation}
-        onTogglePin={store.togglePin}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenPresets={() => setLibraryOpen(true)}
-        onOpenUsage={() => setUsageOpen(true)}
-        onOpenAbout={() => setAboutOpen(true)}
-        onOpenAccount={() => setAccountOpen(true)}
-        accountEmail={syncApi.session?.user.email ?? null}
-        presetCount={store.presets.length}
-      />
-      {sidebarOpen && window.innerWidth <= 820 && (
-        <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />
-      )}
-
+    <div className={`app shell s-${screen}`}>
       <main className="main">
-        <div className="topbar" data-under-sheet={usageOpen || undefined}>
-          <button
-            className="icon-btn"
-            onClick={() => setSidebarOpen((v) => !v)}
-            title={t("app.toggleSidebar")}
-          >
-            <IconMenu size={18} />
-          </button>
-          {/*
-            * No new-chat button here.
-            *
-            * The sidebar already has "Chat baru" as its first row, and this app
-            * opens on a phone where the top bar is the scarcest space there is.
-            * Two controls for one action made the row look crowded and pushed
-            * Artifacts towards the middle.
-            */}
-          {/*
-            Centred: the logo, then the open chat's name, then what the AI is
-            doing. Absolutely positioned, so the buttons keep their places.
-          */}
-          <div className="topbar-center">
-            <button
-              className="topbar-wordmark"
-              aria-label={`Nocturne — ${t("home.back")}`}
-              title={t("home.back")}
-              onClick={() => setHomeOpen(true)}
-            >
-              <span className="topbar-mark" aria-hidden="true">N</span>
-              <span className="topbar-name">Nocturne</span>
-            </button>
-            {!homeOpen && (
-              <TopbarStatus title={topbarTitle} busy={busy} streamText={streamText} last={lastReply} />
-            )}
-          </div>
+        {screen === "chat" && (
+          <ChatTopbar
+            title={topbarTitle}
+            replyCount={thread.filter((m) => m.role === "assistant" && !m.error).length}
+            busy={busy}
+            streamText={streamText}
+            last={lastReply}
+            userId={syncApi.session?.user.id ?? null}
+            email={syncApi.session?.user.email ?? null}
+            hidden={usageOpen}
+            onBack={() => setScreen("dashboard")}
+            onProfile={() => setScreen("settings")}
+          />
+        )}
 
-          {/*
-            Artifacts keeps its own button because it is the one thing you reach
-            for while reading, and it needs the count visible.
-          */}
-          {artifacts.length > 0 && (
-            <button
-              className={`icon-btn artifact-btn${artifactsOpen ? " active" : ""}`}
-              onClick={() => setArtifactsOpen((v) => !v)}
-              title={t("app.artifacts")}
-              aria-pressed={artifactsOpen}
-            >
-              <IconArtifact size={17} />
-              <span className="artifact-count">{artifacts.length}</span>
-            </button>
-          )}
-
-          <div className="chat-menu">
-            <button
-              className={`icon-btn${chatMenuOpen ? " active" : ""}`}
-              onClick={() => setChatMenuOpen((v) => !v)}
-              title={t("app.more")}
-              aria-haspopup="menu"
-              aria-expanded={chatMenuOpen}
-            >
-              <IconMore size={18} />
-            </button>
-
-            {chatMenuOpen && (
-              <>
-                {/* Clicking anywhere else closes it; a menu you cannot dismiss
-                    without finding the button again is a trap. */}
-                <div className="chat-menu-away" onClick={() => setChatMenuOpen(false)} />
-                <div className="chat-menu-list" role="menu">
-                  {conversation && thread.length > 0 && (
-                    <button
-                      role="menuitem"
-                      onClick={async () => {
-                        setChatMenuOpen(false);
-                        const text = thread
-                          .map((m) => {
-                            const who = m.role === "user" ? t("app.you") : "Nocturne";
-                            return `${who}:\n${m.content}`;
-                          })
-                          .join("\n\n---\n\n");
-                        await copyText(text);
-                        showToast(t("reply.copiedAll"));
-                      }}
-                    >
-                      <IconCopy size={15} />
-                      {t("reply.copyAll")}
-                    </button>
-                  )}
-                  {conversation && (
-                    <button
-                      role="menuitem"
-                      onClick={() => {
-                        setChatMenuOpen(false);
-                        setSysOpen(true);
-                      }}
-                    >
-                      <IconPencil size={15} />
-                      {activeSysPrompt ? t("app.editSystemPrompt") : t("app.addSystemPrompt")}
-                    </button>
-                  )}
-                  {conversation && thread.length > 0 && (
-                    <button
-                      role="menuitem"
-                      onClick={() => {
-                        setChatMenuOpen(false);
-                        exportConversation();
-                      }}
-                    >
-                      <IconDownload size={15} />
-                      {t("app.exportChat")}
-                    </button>
-                  )}
-                  {/*
-                    A second "export as Markdown" row lived here. It called the
-                    same function as the one above with a different label, so
-                    the menu offered one action twice — the kind of duplicate
-                    that looks like a feature until someone taps both.
-                  */}
-                  {conversation && thread.length > 0 && (
-                    <button
-                      role="menuitem"
-                      onClick={() => {
-                        setChatMenuOpen(false);
-                        setShareOpen(true);
-                      }}
-                    >
-                      <IconShare size={15} />
-                      {t("share.title")}
-                    </button>
-                  )}
-                  {savedMessages.length > 0 && (
-                    <button
-                      role="menuitem"
-                      onClick={() => {
-                        setChatMenuOpen(false);
-                        setSavedOpen(true);
-                      }}
-                    >
-                      <IconPin size={15} />
-                      {t("saved.title")} ({savedMessages.length})
-                    </button>
-                  )}
-                  <button
-                    role="menuitem"
-                    onClick={() => {
-                      setChatMenuOpen(false);
-                      setAccountOpen(true);
-                    }}
-                  >
-                    <IconUser size={15} />
-                    {syncApi.session ? t("app.account") : t("app.signIn")}
-                  </button>
-                  <button
-                    role="menuitem"
-                    onClick={() => {
-                      setChatMenuOpen(false);
-                      setSettingsOpen(true);
-                    }}
-                  >
-                    <IconGear size={15} />
-                    {t("app.settings")}
-                  </button>
-                  <button
-                    role="menuitem"
-                    onClick={() => {
-                      setChatMenuOpen(false);
-                      setUsageOpen(true);
-                    }}
-                  >
-                    <IconChart size={15} />
-                    {t("app.usage")}
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-
-        {/* Hidden, not unmounted, behind the dashboard: a half-typed draft survives. */}
-        <div className="workspace" hidden={homeOpen}>
+        {/* Hidden, not unmounted, behind the other tabs: a half-typed draft survives. */}
+        <div className="workspace" hidden={screen !== "chat"}>
         <div className="scroller" ref={scrollRef}>
           {thread.length === 0 ? (
             <div className="empty">
@@ -1496,36 +1345,94 @@ export default function App() {
           rateLeft={rateLeft}
         />
         </div>
-        {homeOpen && (
+
+        {screen === "dashboard" && (
           <HomeDashboard
+            key={`dash-${screenTick}`}
             email={syncApi.session?.user.email ?? null}
             loading={!firstSyncDone.current}
             onNewChat={newChat}
             onLibrary={() => setLibraryOpen(true)}
-            onSettings={() => setSettingsOpen(true)}
+            onBilling={() => showToast(t("dash.billingSoon"))}
             onUsage={() => setUsageOpen(true)}
+          >
+            <ChatHistory
+              conversations={store.conversations}
+              stateOf={chatStateOf}
+              onSelect={(id) => {
+                store.selectConversation(id);
+                leaveHome();
+              }}
+              onDelete={(id) => store.deleteConversation(id, model)}
+              onRename={store.renameConversation}
+              onTogglePin={store.togglePin}
+            />
+          </HomeDashboard>
+        )}
+
+        {screen === "artifacts" && (
+          <section className="artifacts-screen screen" key={`art-${screenTick}`} aria-label={t("tab.artifacts")}>
+            <header className="screen-head">
+              <LogoMark size={22} className="screen-logo" />
+              <h1>{t("tab.artifacts")}</h1>
+            </header>
+            {artifacts.length === 0 ? (
+              <p className="screen-empty">{t("art2.empty")}</p>
+            ) : (
+              <ArtifactPanel
+                artifacts={artifacts}
+                onClose={() => setScreen("dashboard")}
+                onDelete={deleteArtifact}
+                open
+              />
+            )}
+          </section>
+        )}
+
+        {screen === "settings" && (
+          <SettingsScreen
+            key={`set-${screenTick}`}
+            userId={syncApi.session?.user.id ?? null}
+            email={syncApi.session?.user.email ?? null}
+            planLabel={syncApi.plan.tier === "pro" ? t("acct.pro") : t("acct.free")}
+            syncLabel={syncLabel}
+            savedCount={savedMessages.length}
+            chat={
+              conversation
+                ? {
+                    title: topbarTitle ?? t("app.newChat"),
+                    hasMessages: thread.length > 0,
+                    hasSystemPrompt: !!activeSysPrompt,
+                    onCopy: () => void copyChat(),
+                    onSystemPrompt: () => setSysOpen(true),
+                    onExport: exportConversation,
+                    onShare: () => setShareOpen(true),
+                  }
+                : null
+            }
+            onAccount={() => setAccountOpen(true)}
+            onPreferences={() => setSettingsOpen(true)}
+            onLibrary={() => setLibraryOpen(true)}
+            onUsage={() => setUsageOpen(true)}
+            onSaved={() => setSavedOpen(true)}
+            onAbout={() => setAboutOpen(true)}
+            onSignOut={() => void syncApi.logout()}
+            onToast={showToast}
+          />
+        )}
+
+        {screen !== "chat" && (
+          <TabBar
+            screen={screen}
+            artifactCount={artifacts.length}
+            onDashboard={() => setScreen("dashboard")}
+            onChats={newChat}
+            onArtifacts={() => setScreen("artifacts")}
+            onSettings={() => setScreen("settings")}
           />
         )}
       </main>
-      {/*
-        * Mounted while the chat has artifacts, hidden when closed.
-        *
-        * Unmounting on close threw away the preview document, the chosen tab and
-        * the scroll position, and — with the keyboard resizing the viewport
-        * mid-transition — a rapid open/close could show the panel twice for a
-        * frame. Keeping it mounted and hiding it fixes both, the same way the
-        * Preview/Code tabs were fixed.
-        */}
-      {artifacts.length > 0 && (
-        <div className="artifacts-holder" hidden={!artifactsOpen} aria-hidden={!artifactsOpen}>
-          <ArtifactPanel
-            artifacts={artifacts}
-            onClose={() => setArtifactsOpen(false)}
-            onDelete={deleteArtifact}
-            open={artifactsOpen}
-          />
-        </div>
-      )}
+      {splash && <Splash />}
 
       <ModelSheet
         open={modelSheetOpen}
@@ -1659,15 +1566,7 @@ export default function App() {
           configured={syncApi.configured}
           email={syncApi.session?.user.email ?? null}
           plan={syncApi.plan}
-          syncLabel={
-            syncApi.sync === "syncing"
-              ? t("sync.syncing")
-              : syncApi.sync === "synced"
-                ? t("sync.synced")
-                : syncApi.sync === "offline"
-                  ? t("sync.offline")
-                  : t("sync.idle")
-          }
+          syncLabel={syncLabel}
           error={syncApi.error}
           onGoogle={syncApi.signInWithGoogle}
           onSignIn={syncApi.signIn}
