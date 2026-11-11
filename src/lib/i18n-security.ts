@@ -1,3 +1,33 @@
 /* Strings for the security work (PR #6). English is the source of truth. */
-export const securityEn: Record<string, string> = {};
-export const securityId: Record<string, string> = {};
+export const securityEn: Record<string, string> = {
+  "sec.setupTitle": "Choose your AI provider",
+  "sec.setupSub": "Pick a provider and add your own API key. Your key stays on this account only.",
+  "sec.ownerOnly": "Owner only",
+  "sec.checking": "Checking…",
+  "sec.save": "Save",
+  "sec.needKey": "Enter an API key to continue.",
+  "sec.needUrl": "Enter a base URL to continue.",
+  "sec.riverLocked": "The shared River balance is reserved for the owner.",
+  "sec.desc.anthropic": "Claude models. Needs your Anthropic API key.",
+  "sec.desc.openai": "GPT models. Needs your OpenAI API key.",
+  "sec.desc.deepseek": "DeepSeek chat and reasoning models. Needs your DeepSeek key.",
+  "sec.desc.river": "Shared balance, no key needed. Owner accounts only.",
+  "sec.desc.ollama": "Models running on your own machine. No key needed.",
+  "sec.desc.custom": "Any OpenAI-compatible endpoint you provide.",
+};
+export const securityId: Record<string, string> = {
+  "sec.setupTitle": "Pilih penyedia AI kamu",
+  "sec.setupSub": "Pilih penyedia dan isi API key milikmu sendiri. Key hanya tersimpan untuk akun ini.",
+  "sec.ownerOnly": "Khusus pemilik",
+  "sec.checking": "Memeriksa…",
+  "sec.save": "Simpan",
+  "sec.needKey": "Isi API key untuk melanjutkan.",
+  "sec.needUrl": "Isi base URL untuk melanjutkan.",
+  "sec.riverLocked": "Saldo River bersama hanya untuk pemilik.",
+  "sec.desc.anthropic": "Model Claude. Butuh API key Anthropic milikmu.",
+  "sec.desc.openai": "Model GPT. Butuh API key OpenAI milikmu.",
+  "sec.desc.deepseek": "Model chat dan reasoning DeepSeek. Butuh key DeepSeek milikmu.",
+  "sec.desc.river": "Saldo bersama, tanpa key. Hanya akun pemilik.",
+  "sec.desc.ollama": "Model yang jalan di mesinmu sendiri. Tanpa key.",
+  "sec.desc.custom": "Endpoint kompatibel OpenAI apa pun yang kamu isi.",
+};

@@ -76,7 +76,10 @@ const ownerLocal = JSON.parse(ls.getItem(`nocturne.store.v1.u.${ownerId}`) || "{
 ok("the owner's local copy holds only owner chats", (ownerLocal.conversations ?? []).every((c) => !/^tst-/.test(c.id)));
 const signedOut = JSON.parse(ls.getItem("nocturne.store.v1") || "{}");
 ok("the signed-out scope holds no account's chats", !(signedOut.conversations ?? []).some((c) => /^(own|tst)-/.test(c.id)));
-ok("device settings survive the account switch", JSON.parse(ls.getItem("nocturne.settings.v1") || "{}")?.keys?.anthropic === "sk-device");
+const ownerSettings = JSON.parse(ls.getItem(`nocturne.settings.v1.u.${ownerId}`) || "{}");
+const testerSettings = JSON.parse(ls.getItem(`nocturne.settings.v1.u.${testerId}`) || "{}");
+ok("the first account keeps the device's old key", ownerSettings?.keys?.anthropic === "sk-device");
+ok("the second account does not inherit that key", !testerSettings?.keys?.anthropic);
 
 /* 5. Back to the owner: their chats return, the tester's do not. */
 await signOut();
