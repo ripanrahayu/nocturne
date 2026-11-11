@@ -2849,6 +2849,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex: 1;
 }
 .gh-push-what {
   margin-top: 0;
