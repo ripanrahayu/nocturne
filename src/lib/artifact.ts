@@ -1,23 +1,31 @@
 /**
- * Artifacts: the code and documents a reply produced, pulled out of the
- * transcript and shown in a panel where they can be read, previewed and copied.
+ * Artifacts: the runnable documents a reply produced, pulled out of the
+ * transcript and shown in a panel where they can be previewed and copied.
  *
- * The point is that a 300-line file inside a chat bubble has to be scrolled past
- * to reach the next message, and cannot be seen whole. Nothing is generated here
- * that the model did not already write — this only lifts blocks out of the text.
+ * Only things the panel can actually render become artifacts — a full HTML
+ * page or an SVG. A Python script, a checklist or a markdown explanation reads
+ * fine in the chat bubble already; lifting it into a tab with nothing to
+ * preview only buried the real artifacts among "Snippet 2" and "JS 4".
  */
+
+import { t } from "./i18n";
 
 export type ArtifactKind = "html" | "svg" | "markdown" | "code";
 
 export interface Artifact {
-  /** stable within one message, used as a React key and for selection */
+  /**
+   * Derived from the content, not the message id. A streaming reply is stored
+   * under a temporary id and renamed when it finishes; an id built from that
+   * changed under the panel and remounted every frame, which reset its state.
+   */
   id: string;
-  /** the fence label the model used, e.g. "tsx" or "python" */
+  /** the fence label the model used, e.g. "html" or "svg" */
   lang: string;
   /** what to call it in the tab strip */
   title: string;
   kind: ArtifactKind;
   code: string;
+  messageId?: string;
 }
 
 const HTML_LANGS = new Set(["html", "htm", "xhtml"]);
@@ -42,56 +50,136 @@ export function artifactKind(lang: string, code: string): ArtifactKind {
    * the label alone would hide the preview on exactly the replies that need it.
    */
   if (looksLikeDocument(code) && /<html|<body|<head/i.test(code)) return "html";
+  if (/^\s*(<\?xml[^>]*>\s*)?<svg\b/i.test(code) && /<\/svg>\s*$/i.test(code)) return "svg";
   if (MD_LANGS.has(l)) return "markdown";
   return "code";
 }
 
-/**
- * A human name for the block.
- *
- * Models rarely name their fences, so the first useful signal in the code is
- * used: a class or function name, a title tag, or a heading. Falling back to
- * "Snippet 2" is better than two identical tabs.
- */
-function titleFor(lang: string, code: string, index: number): string {
-  const title =
-    code.match(/<title[^>]*>([^<]{1,60})<\/title>/i)?.[1] ??
-    code.match(/^\s*#{1,2}\s+(.{1,60})$/m)?.[1] ??
-    code.match(/(?:function|class|def|const|interface|type)\s+([A-Za-z_$][\w$]{1,40})/)?.[1] ??
-    code.match(/<h1[^>]*>([^<]{1,60})<\/h1>/i)?.[1] ??
-    /*
-      * Three more places a name hides, in order of how much it tells the user.
-      *
-      * Four tabs all reading "Snippet 1" is worse than no titles: the tabs
-      * become indistinguishable and the panel is unusable for picking one. A
-      * document that mentions itself in a comment or a heading always has a
-      * better name than the word "Snippet".
-      */
-    code.match(/<!--\s*([^<>]{3,60}?)\s*-->/)?.[1] ??
-    code.match(/^\s*\/\/\s*([^\n]{3,60})$/m)?.[1] ??
-    code.match(/^\s*\*\s*([^\n]{3,60})$/m)?.[1] ??
-    code.match(/^\s*(?:\.|#)?([A-Za-z][\w-]{2,30})\s*\{/m)?.[1];
-
-  if (title) {
-    const clean = title.replace(/\s+/g, " ").trim();
-    if (clean) return clean.slice(0, 42);
-  }
-  const label = lang && lang !== "text" ? lang.toUpperCase() : "Snippet";
-  return `${label} ${index + 1}`;
+export function isPreviewable(kind: ArtifactKind): boolean {
+  return kind === "html" || kind === "svg";
 }
 
-/** Every block from one reply, in the order it appeared. */
-export function collectArtifacts(messageId: string, blocks: { lang: string; code: string }[]): Artifact[] {
-  return blocks
-    // A two-line shell command is not an artifact; the panel is for real files.
-    .filter((b) => b.code.trim().length >= 12)
-    .map((b, i) => ({
-      id: `${messageId}-a${i}`,
+/** Short, stable content hash (FNV-1a) — enough to key and de-duplicate. */
+export function hashCode(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function decode(text: string): string {
+  return text
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
+function clean(text: string | undefined): string {
+  if (!text) return "";
+  return decode(text.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+}
+
+function shorten(text: string, max = 42): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > 20 ? cut.slice(0, space) : cut).trim()}…`;
+}
+
+/**
+ * A human name for the document, read from what the user will see in it: the
+ * page title, then its main heading, then an aria label, then its first words.
+ */
+export function titleFor(kind: ArtifactKind, code: string): string | null {
+  const candidates = [
+    code.match(/<title[^>]*>([\s\S]{1,120}?)<\/title>/i)?.[1],
+    code.match(/<h1[^>]*>([\s\S]{1,160}?)<\/h1>/i)?.[1],
+    code.match(/<h2[^>]*>([\s\S]{1,160}?)<\/h2>/i)?.[1],
+    code.match(/<h3[^>]*>([\s\S]{1,160}?)<\/h3>/i)?.[1],
+    code.match(/aria-label\s*=\s*"([^"]{3,80})"/i)?.[1],
+  ];
+  for (const c of candidates) {
+    const t = clean(c);
+    if (t.length >= 2) return shorten(t);
+  }
+  if (kind === "html") {
+    const body = code.match(/<body[^>]*>([\s\S]*)/i)?.[1] ?? code;
+    const text = clean(
+      body
+        .replace(/<(script|style|svg|noscript)[\s\S]*?<\/\1>/gi, " ")
+        .replace(/<!--[\s\S]*?-->/g, " "),
+    );
+    const words = text.split(" ").filter((w) => /[\p{L}\p{N}]/u.test(w)).slice(0, 6).join(" ");
+    if (words.length >= 3) return shorten(words);
+  }
+  return null;
+}
+
+function fallbackTitle(kind: ArtifactKind, n: number): string {
+  const base = kind === "svg" ? t("art.svgName") : t("art.pageName");
+  return n > 1 ? `${base} ${n}` : base;
+}
+
+/** The previewable blocks from one reply, in the order they appeared. */
+export function collectArtifacts(
+  messageId: string,
+  blocks: { lang: string; code: string }[],
+): Artifact[] {
+  const out: Artifact[] = [];
+  for (const b of blocks) {
+    if (b.code.trim().length < 12) continue;
+    const kind = artifactKind(b.lang, b.code);
+    if (!isPreviewable(kind)) continue;
+    out.push({
+      id: `art-${hashCode(b.code.trim())}`,
       lang: b.lang,
-      title: titleFor(b.lang, b.code, i),
-      kind: artifactKind(b.lang, b.code),
+      title: titleFor(kind, b.code) ?? "",
+      kind,
       code: b.code,
-    }));
+      messageId,
+    });
+  }
+  return out;
+}
+
+/**
+ * Every artifact in a conversation: previewable only, identical documents
+ * listed once, dismissed ones left out, and titles made distinct so two tabs
+ * never read the same.
+ */
+export function conversationArtifacts(
+  blocks: { lang: string; code: string; messageId: string }[],
+  dismissed: ReadonlySet<string> = new Set(),
+): Artifact[] {
+  const byMessage = new Map<string, { lang: string; code: string }[]>();
+  for (const b of blocks) {
+    const list = byMessage.get(b.messageId) ?? [];
+    list.push({ lang: b.lang, code: b.code });
+    byMessage.set(b.messageId, list);
+  }
+  const seen = new Set<string>();
+  const out: Artifact[] = [];
+  for (const [messageId, list] of byMessage) {
+    for (const a of collectArtifacts(messageId, list)) {
+      if (seen.has(a.id) || dismissed.has(a.id)) continue;
+      seen.add(a.id);
+      out.push(a);
+    }
+  }
+  const used = new Map<string, number>();
+  let unnamed = 0;
+  for (const a of out) {
+    if (!a.title) a.title = fallbackTitle(a.kind, ++unnamed);
+    const n = (used.get(a.title) ?? 0) + 1;
+    used.set(a.title, n);
+    if (n > 1) a.title = `${a.title} (${n})`;
+  }
+  return out;
 }
 
 /**

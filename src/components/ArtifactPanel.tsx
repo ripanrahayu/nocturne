@@ -1,130 +1,119 @@
 import { t } from "../lib/i18n";
-import { useEffect, useMemo, useState } from "react";
-import { collectArtifacts, previewDocument, type Artifact } from "../lib/artifact";
-import { extractCodeBlocks } from "../lib/markdown";
+import { useEffect, useState } from "react";
+import { previewDocument, type Artifact } from "../lib/artifact";
 import { copyText, downloadFile } from "../lib/utils";
 import { tokenize } from "../lib/highlight";
-import { IconCheck, IconCopy, IconDownload, IconX } from "./Icons";
+import { IconCheck, IconCopy, IconDownload, IconTrash, IconX } from "./Icons";
 
 interface Props {
-  /** every code block in the conversation, newest reply first */
-  blocks: { lang: string; code: string; messageId: string }[];
+  /** previewable artifacts of the conversation, already de-duplicated */
+  artifacts: Artifact[];
   onClose: () => void;
+  onDelete: (id: string) => void;
   /** Hidden rather than unmounted when closed; see the comment in App. */
   open?: boolean;
 }
 
 /**
- * The artifact panel: a code or document preview beside the chat.
+ * The artifact panel: a document preview beside the chat.
  *
- * Two things are deliberate. The iframe is sandboxed without same-origin access,
- * because its content is model-written and must not be able to reach this app's
- * storage or session. And rendering is debounced by selection only — nothing
- * re-runs while a reply is still streaming, so a half-written document does not
- * flash on screen and reload on every token.
+ * The iframe is sandboxed without same-origin access, because its content is
+ * model-written and must not be able to reach this app's storage or session.
+ * App leaves the reply that is still streaming out of `artifacts`, so a
+ * half-written document never mounts and reloads on every token.
  */
-export function ArtifactPanel({ blocks, onClose, open = true }: Props) {
-  const artifacts = useMemo(() => {
-    // One collect per message, so sibling blocks get distinct ids and numbers
-    // instead of every block landing on `${messageId}-a0`.
-    const byMessage = new Map<string, { lang: string; code: string }[]>();
-    for (const b of blocks) {
-      const list = byMessage.get(b.messageId) ?? [];
-      list.push({ lang: b.lang, code: b.code });
-      byMessage.set(b.messageId, list);
-    }
-    return [...byMessage].flatMap(([messageId, list]) => collectArtifacts(messageId, list));
-  }, [blocks]);
-
+export function ArtifactPanel({ artifacts, onClose, onDelete, open = true }: Props) {
   const [selected, setSelected] = useState<string | null>(artifacts[0]?.id ?? null);
-  const [mode, setMode] = useState<"preview" | "code">("preview");
+  /* Per artifact, so switching tabs does not drag one tab's view onto another. */
+  const [modes, setModes] = useState<Record<string, "preview" | "code">>({});
   const [copied, setCopied] = useState(false);
 
   // A reply can finish and add tabs while the panel is open; keep a valid choice.
   useEffect(() => {
     if (!artifacts.length) return;
     if (!selected || !artifacts.some((a) => a.id === selected)) {
-      setSelected(artifacts[0].id);
+      setSelected(artifacts[artifacts.length - 1].id);
     }
   }, [artifacts, selected]);
 
   const active = artifacts.find((a) => a.id === selected) ?? artifacts[0];
 
-  if (!artifacts.length) {
+  if (!active) {
     return (
-      <aside className="artifacts">
+      <aside className="artifacts" aria-hidden={!open}>
         <div className="artifacts-head">
           <span className="artifacts-title">{t("art.title")}</span>
-          <button className="icon-btn" onClick={onClose} aria-label="Close artifacts">
+          <button className="icon-btn" onClick={onClose} aria-label={t("art.close")}>
             <IconX size={15} />
           </button>
         </div>
-        <p className="artifacts-empty">
-          No code or documents in this conversation yet. Ask for a page, a script or a file and it
-          will appear here.
-        </p>
+        <p className="artifacts-empty">{t("art.empty")}</p>
       </aside>
     );
   }
 
-  const canPreview = active.kind !== "code";
-  const shown = canPreview && mode === "preview";
+  const mode = modes[active.id] ?? "preview";
+  const shown = mode === "preview";
+  const setMode = (m: "preview" | "code") => setModes((cur) => ({ ...cur, [active.id]: m }));
 
   return (
     <aside className="artifacts">
       <div className="artifacts-head">
         <span className="artifacts-title">{t("art.title")}</span>
-        <button className="icon-btn" onClick={onClose} aria-label="Close artifacts">
+        <button className="icon-btn" onClick={onClose} aria-label={t("art.close")}>
           <IconX size={15} />
         </button>
       </div>
 
-      {artifacts.length > 1 && (
-        <div className="artifacts-tabs" role="tablist">
-          {artifacts.map((a) => (
+      <div className="artifacts-tabs" role="tablist">
+        {artifacts.map((a) => (
+          <div key={a.id} className={`artifacts-tab${a.id === active.id ? " active" : ""}`}>
             <button
-              key={a.id}
               role="tab"
+              className="artifacts-tab-name"
               aria-selected={a.id === active.id}
-              className={`artifacts-tab${a.id === active.id ? " active" : ""}`}
               onClick={() => setSelected(a.id)}
               title={a.title}
             >
               {a.title}
             </button>
-          ))}
-        </div>
-      )}
-
-      <div className="artifacts-bar">
-        {canPreview ? (
-          <div className="artifacts-modes" role="tablist" aria-label="View">
             <button
-              role="tab"
-              aria-selected={mode === "preview"}
-              className={`seg${mode === "preview" ? " active" : ""}`}
-              onClick={() => setMode("preview")}
+              className="artifacts-tab-del"
+              onClick={() => onDelete(a.id)}
+              title={t("art.delete")}
+              aria-label={`${t("art.delete")}: ${a.title}`}
             >
-              Preview
-            </button>
-            <button
-              role="tab"
-              aria-selected={mode === "code"}
-              className={`seg${mode === "code" ? " active" : ""}`}
-              onClick={() => setMode("code")}
-            >
-              Code
+              <IconX size={11} />
             </button>
           </div>
-        ) : (
-          <span className="artifacts-lang">{active.lang || "text"}</span>
-        )}
+        ))}
+      </div>
+
+      <div className="artifacts-bar">
+        <div className="artifacts-modes" role="tablist" aria-label={t("art.view")}>
+          <button
+            role="tab"
+            aria-selected={mode === "preview"}
+            className={`seg${mode === "preview" ? " active" : ""}`}
+            onClick={() => setMode("preview")}
+          >
+            {t("art.preview")}
+          </button>
+          <button
+            role="tab"
+            aria-selected={mode === "code"}
+            className={`seg${mode === "code" ? " active" : ""}`}
+            onClick={() => setMode("code")}
+          >
+            {t("art.code")}
+          </button>
+        </div>
 
         <span className="artifacts-spacer" />
 
         <button
           className="icon-btn"
-          title="Copy"
+          title={t("art.copy")}
           onClick={async () => {
             await copyText(active.code);
             setCopied(true);
@@ -135,28 +124,26 @@ export function ArtifactPanel({ blocks, onClose, open = true }: Props) {
         </button>
         <button
           className="icon-btn"
-          title="Download"
-          onClick={() => downloadFile(`${safeName(active.title)}.${extFor(active.lang)}`, active.code)}
+          title={t("art.download")}
+          onClick={() => downloadFile(`${safeName(active.title)}.${extFor(active.lang, active.kind)}`, active.code)}
         >
           <IconDownload size={14} />
+        </button>
+        <button className="icon-btn" title={t("art.delete")} onClick={() => onDelete(active.id)}>
+          <IconTrash size={14} />
         </button>
       </div>
 
       <div className={`artifacts-body${shown ? " previewing" : ""}`}>
         {/*
          * One iframe per artifact, all mounted, only the active one visible.
-         *
-         * A single iframe whose srcDoc is swapped looks cheaper, but every tab
-         * change reloads the document and the running state dies with it: a
-         * calculator had 50 and 10 in it and came back to 0 and 0 after one
-         * look at another tab. Keeping each document alive is the only way to
-         * preserve what the user typed into it. It also removes the moment
-         * where the old document is still painted underneath the new tab.
+         * Swapping a single frame's srcDoc reloads the document on every tab
+         * change and the running state dies with it. Keys come from the
+         * content, so a finished reply being renamed does not remount them.
          *
          * No allow-same-origin: each frame gets an opaque origin, so a
          * model-written document cannot touch this app's storage, cookies or
-         * session. That restriction is the whole reason running it is
-         * acceptable, and it applies to every frame here.
+         * session.
          */}
         {artifacts.map((a) => (
           <iframe
@@ -168,17 +155,19 @@ export function ArtifactPanel({ blocks, onClose, open = true }: Props) {
             style={shown && a.id === active.id ? undefined : { display: "none" }}
           />
         ))}
-        <div className="artifacts-code-wrap" style={shown ? { display: "none" } : undefined}>
-          <pre className="artifacts-code">
-            <code>
-              {tokenize(active.code, active.lang).map((tok, i) => (
-                <span key={i} className={`tok-${tok.kind}`}>
-                  {tok.text}
-                </span>
-              ))}
-            </code>
-          </pre>
-        </div>
+        {!shown && (
+          <div className="artifacts-code-wrap">
+            <pre className="artifacts-code">
+              <code>
+                {tokenize(active.code, active.lang).map((tok, i) => (
+                  <span key={i} className={`tok-${tok.kind}`}>
+                    {tok.text}
+                  </span>
+                ))}
+              </code>
+            </pre>
+          </div>
+        )}
       </div>
     </aside>
   );
@@ -189,27 +178,8 @@ function safeName(title: string): string {
 }
 
 /** A plausible extension, so the downloaded file opens in the right editor. */
-function extFor(lang: string): string {
-  const map: Record<string, string> = {
-    html: "html",
-    htm: "html",
-    svg: "svg",
-    css: "css",
-    js: "js",
-    javascript: "js",
-    jsx: "jsx",
-    ts: "ts",
-    tsx: "tsx",
-    python: "py",
-    py: "py",
-    json: "json",
-    md: "md",
-    markdown: "md",
-    sql: "sql",
-    sh: "sh",
-    bash: "sh",
-    yaml: "yml",
-    yml: "yml",
-  };
-  return map[lang.toLowerCase()] ?? "txt";
+function extFor(lang: string, kind: Artifact["kind"]): string {
+  if (kind === "svg") return "svg";
+  if (kind === "html") return "html";
+  return "txt";
 }

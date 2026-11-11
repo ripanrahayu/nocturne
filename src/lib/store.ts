@@ -4,6 +4,7 @@ import { deepestTail, migrateConversation, pathFromHead, type Store } from "./tr
 import { newPreset } from "./tree";
 
 const STORE_KEY = "nocturne.store.v1";
+const MAX_TOKENS_MIGRATED = "nocturne.maxtokens.migrated.v1";
 
 /**
  * A title no other conversation is using.
@@ -116,11 +117,21 @@ function load(): Store {
     const raw = window.localStorage.getItem(STORE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
+      const settings: Settings = { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) };
+      /*
+       * The old default was 4096, a quarter of what the proxy allows. Replies
+       * stopped mid-code-block for everyone who never opened Settings, so a
+       * saved 4096 (or lower) is lifted once. A value chosen afterwards sticks.
+       */
+      if (!window.localStorage.getItem(MAX_TOKENS_MIGRATED)) {
+        if (settings.maxTokens <= 4096) settings.maxTokens = DEFAULT_SETTINGS.maxTokens;
+        window.localStorage.setItem(MAX_TOKENS_MIGRATED, "1");
+      }
       return {
         conversations: repairTitles((parsed.conversations ?? []).map(migrateConversation)),
         presets: (parsed.presets ?? []) as PromptPreset[],
         currentId: parsed.currentId ?? null,
-        settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
+        settings,
       };
     }
   } catch {

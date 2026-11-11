@@ -20,20 +20,21 @@ import { t } from "../lib/i18n";
 
 function UsageBadge({ usage, model }: { usage: Usage; model?: string }) {
   if (!usage.inputTokens && !usage.outputTokens) return null;
+  const title = `${model ?? ""}\ninput ${usage.inputTokens} tokens · output ${usage.outputTokens} tokens`;
+  /* Tokens and cost are separate pills, like the clock and word count. */
   return (
-    <span
-      title={`${model ?? ""}\ninput ${usage.inputTokens} tokens · output ${usage.outputTokens} tokens`}
-      style={{ fontVariantNumeric: "tabular-nums" }}
-    >
-      {/*
-        The arrows were cryptic: ↑/↓ could mean upvote, scroll or direction.
-        Spelling out "in"/"out" costs two characters and removes the guess.
-      */}
-      <span className="tok-in">{formatTokens(usage.inputTokens)} in</span>
-      <span className="tok-sep">·</span>
-      <span className="tok-out">{formatTokens(usage.outputTokens)} out</span>
-      {usage.costUsd > 0 ? ` · ${formatCost(usage.costUsd)}` : ""}
-    </span>
+    <>
+      <span className="meta-pill tok-pill" title={title}>
+        <span className="tok-in">{formatTokens(usage.inputTokens)} in</span>
+        <span className="tok-dot">·</span>
+        <span className="tok-out">{formatTokens(usage.outputTokens)} out</span>
+      </span>
+      {usage.costUsd > 0 && (
+        <span className="meta-pill cost-pill" title={title}>
+          {formatCost(usage.costUsd)}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -253,33 +254,33 @@ function MessageViewInner({
               render={(shown) => <Markdown source={shown} />}
             />
             {isStreaming && <span className="caret" />}
-            {/**
-             * One metadata line, below the message: date and time, elapsed,
-             * words, tokens, cost. It used to be split between a header above
-             * and a pill below, which on a phone reads as two unrelated rows.
+            {truncated && !isStreaming && (
+              <p className="truncated-note" role="note">
+                {t("msg.truncatedWhy", {
+                  n: message.usage?.outputTokens
+                    ? ` (${formatTokens(message.usage.outputTokens)} token)`
+                    : "",
+                })}
+              </p>
+            )}
+            {/*
+             * Below the message, each fact in its own pill: time, elapsed and
+             * words, tokens, cost — the way Rynex shows them.
              */}
             <div className="reply-meta">
               <span className="meta-one">
-                <span className="msg-clock" title={relativeTime(message.createdAt)}>
+                <span className="meta-pill msg-clock" title={relativeTime(message.createdAt)}>
                   {clockTime(message.createdAt)}
                 </span>
                 {(isStreaming || message.elapsedMs != null) && (
-                  <>
-                    <span className="meta-sep">·</span>
-                    <ReplyClock
-                      startedAt={message.createdAt}
-                      streaming={isStreaming}
-                      elapsedMs={message.elapsedMs}
-                      words={countWords(message.content)}
-                    />
-                  </>
+                  <ReplyClock
+                    startedAt={message.createdAt}
+                    streaming={isStreaming}
+                    elapsedMs={message.elapsedMs}
+                    words={countWords(message.content)}
+                  />
                 )}
-                {message.usage && (
-                  <>
-                    <span className="meta-sep">·</span>
-                    <UsageBadge usage={message.usage} model={message.model} />
-                  </>
-                )}
+                {message.usage && <UsageBadge usage={message.usage} model={message.model} />}
               </span>
             </div>
           </div>

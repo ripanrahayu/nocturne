@@ -83,7 +83,7 @@ export function ReplyClock({ startedAt, streaming, elapsedMs, words = 0 }: Props
       {time && <span className="reply-clock-n">{time}</span>}
       {words > 0 && (
         <>
-          <span className="reply-clock-dot">·</span>
+          {(time || streaming) && <span className="reply-clock-dot">·</span>}
           <span className="reply-clock-n">
             {words === 1 ? t("reply.word", { n: words }) : t("reply.words", { n: words.toLocaleString() })}
           </span>
