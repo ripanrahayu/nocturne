@@ -24,13 +24,17 @@ interface Props {
  * flash on screen and reload on every token.
  */
 export function ArtifactPanel({ blocks, onClose, open = true }: Props) {
-  const artifacts = useMemo(
-    () =>
-      blocks.flatMap((b) =>
-        collectArtifacts(b.messageId, [{ lang: b.lang, code: b.code }]),
-      ),
-    [blocks],
-  );
+  const artifacts = useMemo(() => {
+    // One collect per message, so sibling blocks get distinct ids and numbers
+    // instead of every block landing on `${messageId}-a0`.
+    const byMessage = new Map<string, { lang: string; code: string }[]>();
+    for (const b of blocks) {
+      const list = byMessage.get(b.messageId) ?? [];
+      list.push({ lang: b.lang, code: b.code });
+      byMessage.set(b.messageId, list);
+    }
+    return [...byMessage].flatMap(([messageId, list]) => collectArtifacts(messageId, list));
+  }, [blocks]);
 
   const [selected, setSelected] = useState<string | null>(artifacts[0]?.id ?? null);
   const [mode, setMode] = useState<"preview" | "code">("preview");
@@ -139,7 +143,7 @@ export function ArtifactPanel({ blocks, onClose, open = true }: Props) {
       </div>
 
       <div className={`artifacts-body${shown ? " previewing" : ""}`}>
-        /*
+        {/*
          * One iframe per artifact, all mounted, only the active one visible.
          *
          * A single iframe whose srcDoc is swapped looks cheaper, but every tab
@@ -153,7 +157,7 @@ export function ArtifactPanel({ blocks, onClose, open = true }: Props) {
          * model-written document cannot touch this app's storage, cookies or
          * session. That restriction is the whole reason running it is
          * acceptable, and it applies to every frame here.
-         */
+         */}
         {artifacts.map((a) => (
           <iframe
             key={a.id}
