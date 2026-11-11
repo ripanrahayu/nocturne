@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { boot, streamReply } from "./harness.mjs";
+import { boot, streamReply, storeKeyOf } from "./harness.mjs";
 
 /**
  * Bugs reported from real use:
@@ -130,7 +130,7 @@ ok(
   titles().join(" | "),
 );
 
-const saved = JSON.parse(w.localStorage.getItem("nocturne.store.v1") || "{}");
+const saved = JSON.parse(w.localStorage.getItem(storeKeyOf(w)) || "{}");
 ok(
   "and storage agrees",
   !saved.conversations.some((c) => /^Hi( \(\d+\))?$/.test(c.title)),

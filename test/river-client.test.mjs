@@ -8,7 +8,7 @@
  *
  * So these tests assert the URL that is actually requested.
  */
-import { boot, streamReply } from "./harness.mjs";
+import { boot, streamReply, storeKeyOf } from "./harness.mjs";
 
 const t = await boot({
   respond: streamReply(["ok"]),
@@ -34,7 +34,7 @@ setter.call(sel, "river");
 sel.dispatchEvent(new w.Event("change", { bubbles: true }));
 await t.wait(1200);
 
-const s = JSON.parse(w.localStorage.getItem("nocturne.store.v1") || "{}");
+const s = JSON.parse(w.localStorage.getItem(storeKeyOf(w)) || "{}");
 ok("provider is river", s.settings?.providerId === "river");
 // The first model in the list is the one a provider switch selects. It moved
 // from DeepSeek to Nemotron after DeepSeek produced garbage answers here.

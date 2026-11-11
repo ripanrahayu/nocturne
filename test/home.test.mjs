@@ -1,0 +1,135 @@
+// Home dashboard, the top bar's chat name and live AI status.
+import { boot, streamReply, readStore } from "./harness.mjs";
+import { createSupabaseMock } from "./supabase-mock.mjs";
+
+let pass = 0;
+const fail = [];
+const ok = (n, c, d = "") => (c ? (pass++, console.log("PASS ", n)) : (fail.push(n), console.log("FAIL ", n, d)));
+
+const conv = (id, title) => ({
+  id, title, createdAt: 1, updatedAt: 1, pinned: false, model: "claude-sonnet-4-5-20250929", systemPrompt: "",
+  usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+  headId: "a1",
+  messages: {
+    q1: { id: "q1", role: "user", content: "halo", createdAt: 1, parentId: null },
+    a1: { id: "a1", role: "assistant", content: "jawaban", createdAt: 2, parentId: "q1" },
+  },
+});
+const SEED = {
+  currentId: "c1",
+  presets: [],
+  settings: { providerId: "anthropic", keys: { anthropic: "sk-test" } },
+  conversations: [conv("c1", "Rencana liburan")],
+};
+
+/* ------------------------- dashboard after sign-in ------------------------ */
+{
+  const mock = createSupabaseMock();
+  mock.seedUser("ripan@test.dev", "rahasia123");
+  const t = await boot({ login: true, path: "/masuk", home: true, respond: streamReply(["ok"]), route: mock.route.bind(mock), lang: "id" });
+  await t.signIn("ripan@test.dev", "rahasia123", 300);
+  const d = t.dom.window.document;
+  ok("signing in opens the home dashboard", !!d.querySelector(".home"));
+  ok("the chat view is hidden behind it", d.querySelector(".workspace")?.hidden === true);
+  ok("the logo animates while loading", !!d.querySelector(".home-logo.loading"));
+  ok("and says it is loading", /Memuat/.test(d.querySelector(".home-sub")?.textContent ?? ""));
+  await t.wait(1300);
+  ok("the animation stops once loaded", !d.querySelector(".home-logo.loading"));
+  ok("it greets the account", /Halo, ripan/.test(d.querySelector(".home-sub")?.textContent ?? ""), d.querySelector(".home-sub")?.textContent);
+  const big = d.querySelector(".home-new");
+  ok("the big button is Chat baru", /Chat baru/.test(big?.textContent ?? ""));
+  const nav = [...d.querySelectorAll(".home-nav-btn")].map((b) => b.textContent.trim());
+  ok("three shortcuts under it", nav.join("|") === "Pustaka prompt|Pengaturan|Pemakaian", nav.join("|"));
+  ok("no chat name or status on the dashboard", !d.querySelector(".topbar-chat") && !d.querySelector(".topbar-status"));
+}
+
+/* ------------------------ the dashboard's buttons ------------------------- */
+async function homeBoot() {
+  const t = await boot({ home: true, storage: SEED, respond: streamReply(["ok"]), lang: "id" });
+  await t.wait(200);
+  return { t, d: t.dom.window.document };
+}
+{
+  const { t, d } = await homeBoot();
+  ok("a fresh tab opens on the dashboard", !!d.querySelector(".home"));
+  const before = readStore(t.dom.window).conversations.length;
+  t.click(d.querySelector(".home-new"));
+  await t.wait(400);
+  const s = readStore(t.dom.window);
+  ok("Chat baru creates a new conversation", s.conversations.length === before + 1, `${before} -> ${s.conversations.length}`);
+  const cur = s.conversations.find((c) => c.id === s.currentId);
+  ok("the new conversation is open and empty", cur && Object.keys(cur.messages).length === 0 && cur.id !== "c1");
+  ok("the dashboard closes", !d.querySelector(".home") && d.querySelector(".workspace")?.hidden === false);
+  ok("it is remembered for this tab", t.dom.window.sessionStorage.getItem("nocturne.home.seen.v1") === "1");
+
+  t.click(d.querySelector(".topbar-wordmark"));
+  await t.wait(100);
+  ok("tapping the logo goes back home", !!d.querySelector(".home"));
+  const sidebarRow = [...d.querySelectorAll(".conv-title")].find((e) => e.textContent === "Rencana liburan");
+  t.click(sidebarRow?.closest("button, [role=button], .conv") ?? sidebarRow);
+  await t.wait(150);
+  ok("picking a chat in the sidebar leaves home", !d.querySelector(".home"));
+}
+{
+  const { t, d } = await homeBoot();
+  t.click([...d.querySelectorAll(".home-nav-btn")][0]);
+  await t.wait(150);
+  ok("Pustaka prompt opens the library", /Pustaka prompt/.test(d.querySelector(".modal")?.textContent ?? ""));
+}
+{
+  const { t, d } = await homeBoot();
+  t.click([...d.querySelectorAll(".home-nav-btn")][1]);
+  await t.wait(150);
+  ok("Pengaturan opens settings", !!d.querySelector(".modal .tabs"));
+}
+{
+  const { t, d } = await homeBoot();
+  t.click([...d.querySelectorAll(".home-nav-btn")][2]);
+  await t.wait(150);
+  ok("Pemakaian opens usage", !!d.querySelector(".usage-modal"));
+  ok("and the top bar still hides under it", d.querySelector(".topbar")?.hasAttribute("data-under-sheet"));
+}
+
+/* ------------------------- top bar: name and status ----------------------- */
+{
+  // A stream the test drives by hand: nothing, then reasoning, then answer text.
+  let ctl = null;
+  const enc = new TextEncoder();
+  const ev = (o) => ctl.enqueue(enc.encode(`data: ${JSON.stringify(o)}\n\n`));
+  const t = await boot({
+    storage: SEED,
+    lang: "id",
+    respond: () =>
+      new Response(new ReadableStream({ start(c) { ctl = c; } }), { status: 200, headers: { "content-type": "text/event-stream" } }),
+  });
+  await t.wait(200);
+  const d = t.dom.window.document;
+  const status = () => d.querySelector(".topbar-status")?.textContent ?? "";
+  const cls = () => d.querySelector(".topbar-status")?.className ?? "";
+
+  ok("the top bar shows the open chat's name", d.querySelector(".topbar-chat")?.textContent === "Rencana liburan");
+  ok("a finished chat reads Selesai", /Selesai/.test(status()) && /s-done/.test(cls()), status());
+  ok("the logo is bigger than before", /\.topbar-center \.topbar-mark \{[^}]*width: 26px/.test((await import("node:fs")).readFileSync(new URL("../src/refresh.css", import.meta.url), "utf8")));
+
+  t.type("rencanakan perjalanan");
+  t.click(d.querySelector(".composer .send-btn"));
+  await t.wait(150);
+  ok("while nothing has arrived it says Berpikir…", /Berpikir/.test(status()) && /s-thinking/.test(cls()), status());
+  ev({ type: "message_start", message: { usage: { input_tokens: 5 } } });
+  ev({ type: "content_block_delta", delta: { type: "text_delta", text: "<think>menimbang pilihan" } });
+  await t.wait(1250);
+  ok("reasoning still reads Berpikir…", /Berpikir/.test(status()), status());
+  ok("with a running timer", /\b1s\b/.test(status()), status());
+  ev({ type: "content_block_delta", delta: { type: "text_delta", text: "</think>Ini rencananya: hari pertama" } });
+  await t.wait(200);
+  ok("answer text switches it to Running", /Running/.test(status()) && /s-running/.test(cls()), status());
+  ok("the timer keeps counting", /\d+s/.test(status()), status());
+  ev({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 9 } });
+  ctl.close();
+  await t.wait(500);
+  ok("when it finishes it says Selesai", /Selesai/.test(status()) && !/\d+s/.test(status()), status());
+  ok("no react errors", t.errors.length === 0, t.errors.slice(0, 2).join(" | "));
+}
+
+console.log(`\nhome: ${pass}/${pass + fail.length} passed`);
+process.exit(fail.length ? 1 : 0);

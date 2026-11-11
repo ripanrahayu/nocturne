@@ -1,10 +1,9 @@
 /**
- * The login screen is now the first thing a visitor sees.
+ * The login screen is the door to the app, and the only one.
  *
- * Two rules matter and they pull in opposite directions:
- *   1. Nobody reaches the workspace without signing in or choosing local mode.
- *   2. Nocturne is local-first, so "continue without an account" must genuinely
- *      work and be remembered — not a decoration.
+ *   1. Nobody reaches the workspace without signing in or signing up.
+ *   2. There is no "continue without an account" option any more, and an old
+ *      local-mode flag on the device does not open the workspace either.
  */
 import { boot } from "./harness.mjs";
 
@@ -41,13 +40,8 @@ ok(
   !w.document.querySelector(".login-divider"),
 );
 
-const local = w.document.querySelector(".login-local");
-ok("there is a way in without an account", !!local);
-ok(
-  "and it says chats stay on the device",
-  /stay on this device/i.test(local?.textContent ?? ""),
-  local?.textContent,
-);
+ok("there is no way in without an account", !w.document.querySelector(".login-local"));
+ok("nor any text offering one", !/without an account|tanpa akun/i.test(w.document.body.textContent ?? ""));
 
 /* ------------------------- switching between modes ---------------------- */
 
@@ -81,30 +75,27 @@ await t.wait(250);
 const shortPw = w.document.querySelector(".login-error")?.textContent ?? "";
 ok("a short password is refused locally", /6 characters/i.test(shortPw), shortPw);
 
-/* ---------------------- entering without an account --------------------- */
+/* -------------------- an old local-mode flag is ignored ----------------- */
 
-t.click(w.document.querySelector(".login-local"));
-await t.wait(700);
+{
+  // Earlier versions remembered "continue without an account" here. A device
+  // that still has the flag must land on the front door, not in the app.
+  const old = await boot({ login: true, path: "/", local: { "nocturne.localmode.v1": "1" } });
+  await old.wait(600);
+  const d = old.dom.window.document;
+  ok("a stale local-mode flag does not open the workspace", !d.querySelector(".composer"));
+  ok("it shows the landing page instead", !!d.querySelector(".lp, .landing, [class*='lp-']"), d.body.className);
+  const oldLogin = await boot({ login: true, path: "/masuk", local: { "nocturne.localmode.v1": "1" } });
+  await oldLogin.wait(400);
+  ok("and /masuk still asks to sign in", !!oldLogin.dom.window.document.querySelector(".login-form"));
+}
 
-ok("continuing locally opens the workspace", !!w.document.querySelector(".composer"));
-ok("the login screen is gone", !w.document.querySelector(".login"));
-ok(
-  "the choice is remembered",
-  w.localStorage.getItem("nocturne.localmode.v1") === "1",
-  String(w.localStorage.getItem("nocturne.localmode.v1")),
-);
-
-/* ----------------------- a returning visitor skips it ------------------- */
-
-const t2 = await boot({ login: true, path: "/masuk" });
-await t2.wait(600);
-const w2 = t2.dom.window;
-ok("a fresh visit shows the login screen again", !!w2.document.querySelector(".login"));
+/* ----------------------- a signed-in visitor skips it ------------------- */
 
 const t3 = await boot();
 await t3.wait(600);
 const w3 = t3.dom.window;
-ok("remembered visitors go straight to the workspace", !w3.document.querySelector(".login"));
+ok("signed-in visitors go straight to the app", !w3.document.querySelector(".login"));
 ok("and get a composer", !!w3.document.querySelector(".composer"));
 
 const pass1 = t.checks.filter((c) => c.pass).length;

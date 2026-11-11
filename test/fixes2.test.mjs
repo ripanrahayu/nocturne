@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { boot, streamReply } from "./harness.mjs";
+import { boot, streamReply, storeKeyOf } from "./harness.mjs";
 
 /**
  * The second round of fixes:
@@ -124,7 +124,7 @@ const ta = doc.querySelector(".composer textarea");
 ok("a suggestion fills the composer", (ta.value ?? "").length > 0, ta.value?.slice(0, 30));
 ok("it does not send anything", t.calls.length === before, `calls ${before} → ${t.calls.length}`);
 
-const stored = JSON.parse(w.localStorage.getItem("nocturne.store.v1") || "{}");
+const stored = JSON.parse(w.localStorage.getItem(storeKeyOf(w)) || "{}");
 const msgCount = Object.values(stored.conversations?.[0]?.messages ?? {}).length;
 ok("no message is created", msgCount === 0, String(msgCount));
 ok("the composer takes focus so the draft is obvious", doc.activeElement === ta);

@@ -3,13 +3,13 @@
  * serves. Before this, picking DeepSeek left the model picker offering Claude,
  * so the first message went to an endpoint that had never heard of the model.
  */
-import { boot, streamReply } from "./harness.mjs";
+import { boot, streamReply, storeKeyOf } from "./harness.mjs";
 
 const t = await boot({ respond: streamReply(["ok"]) });
 const { ok } = t;
 await t.wait(1000); // the store persists on a debounce
 const w = t.dom.window;
-const store = () => JSON.parse(w.localStorage.getItem("nocturne.store.v1") || "{}");
+const store = () => JSON.parse(w.localStorage.getItem(storeKeyOf(w)) || "{}");
 
 ok("starts on anthropic", store().settings?.providerId === "anthropic");
 ok("starts on a claude model", /^claude-/.test(store().conversations?.[0]?.model ?? ""));

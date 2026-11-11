@@ -7,7 +7,26 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 let bootCount = 0;
 const BUILD_DIR = fileURLToPath(new URL("../.test-build", import.meta.url));
 
-export async function boot({ respond, storage, route, hash, login, session, narrow, lang, path: startPath = "/" } = {}) {
+/** The account workspace tests run as; its data lives under its own store key. */
+export const TEST_SESSION = {
+  access_token: "test-token",
+  refresh_token: "test-refresh",
+  expires_at: Date.now() + 24 * 3_600_000,
+  user: { id: "test-user", email: "tester@test.dev" },
+};
+
+/** The store the signed-in account (or the signed-out scope) reads and writes. */
+export function storeKeyOf(w) {
+  try {
+    const id = JSON.parse(w.localStorage.getItem("nocturne.session.v1") || "null")?.user?.id;
+    return id ? `nocturne.store.v1.u.${id}` : "nocturne.store.v1";
+  } catch {
+    return "nocturne.store.v1";
+  }
+}
+export const readStore = (w) => JSON.parse(w.localStorage.getItem(storeKeyOf(w)) || "{}");
+
+export async function boot({ respond, storage, route, hash, login, session, narrow, lang, home, local, path: startPath = "/" } = {}) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: "http://localhost:5173" + startPath + (hash ? "#" + hash : ""),
     pretendToBeVisual: true,
@@ -63,18 +82,22 @@ export async function boot({ respond, storage, route, hash, login, session, narr
    * Seeding localStorage is the one route both copies agree on.
    */
   if (lang) dom.window.localStorage.setItem("nocturne.lang.v1", lang);
+  // Any other keys a test needs on the device before the app starts.
+  for (const [k, v] of Object.entries(local ?? {})) dom.window.localStorage.setItem(k, v);
 
   /*
-   * The app now opens on the login screen. Tests that exercise the workspace
-   * (chat, branching, presets) are not about auth, so they start as a returning
-   * local user who already dismissed the front door. Tests that DO care about
-   * the login screen pass { login: true } and get the real thing.
+   * There is no way into the app without an account, so tests that exercise
+   * the workspace (chat, branching, presets) start signed in as TEST_SESSION.
+   * Tests that DO care about the front door pass { login: true }; a test that
+   * needs a particular account passes its own `session`.
    */
-  if (!login) dom.window.localStorage.setItem("nocturne.localmode.v1", "1");
-
-  // A signed-in session has to exist before mount: the app reads it once, so a
-  // test that writes it afterwards is invisible to the running instance.
-  if (session) dom.window.localStorage.setItem("nocturne.session.v1", JSON.stringify(session));
+  const activeSession = session ?? (login ? null : TEST_SESSION);
+  if (activeSession) dom.window.localStorage.setItem("nocturne.session.v1", JSON.stringify(activeSession));
+  /*
+   * The home dashboard opens once per tab after sign-in. Workspace tests want
+   * the chat straight away; a test about the dashboard passes { home: true }.
+   */
+  if (!home) dom.window.sessionStorage.setItem("nocturne.home.seen.v1", "1");
 
   // Use the jsdom realm's Response so .text()/.json() behave inside it.
   globalThis.Response = dom.window.Response ?? globalThis.Response;
@@ -126,6 +149,18 @@ export async function boot({ respond, storage, route, hash, login, session, narr
     }
     // Anything not aimed at the fake model endpoint goes to the real network.
     if (!href.includes("anthropic.com") && !href.includes("openai.com") && !href.includes("localhost:11434")) {
+      /*
+       * Every test now runs signed in, so sync talks to the (mock) Supabase
+       * project. Answer it with an empty account instead of a DNS failure.
+       */
+      if (/^https:\/\/mock\.supabase\.co\//.test(href)) {
+        const u = new URL(href);
+        if (u.pathname.startsWith("/rest/v1/")) return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
+        if (u.pathname === "/auth/v1/user") {
+          return new Response(JSON.stringify({ id: "test-user", identities: [{ provider: "email" }] }), { status: 200 });
+        }
+        return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+      }
       return realFetch(url, init);
     }
     return respond(enc, init, calls.length);
@@ -195,11 +230,27 @@ export async function boot({ respond, storage, route, hash, login, session, narr
     click(el) {
       el.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true, cancelable: true }));
     },
+    /** Move the signed-out screens to a route, the way the browser's history would. */
+    async goTo(path) {
+      dom.window.history.pushState(null, "", path);
+      dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
+      await new Promise((r) => setTimeout(r, 60));
+    },
+    /** Sign in through the real /masuk form. */
+    async signIn(email, password, waitMs = 1200) {
+      if (!dom.window.document.querySelector(".login-form")) await this.goTo("/masuk");
+      const d = dom.window.document;
+      this.setInput(d.querySelector('.login-field input[type="email"]'), email);
+      this.setInput(d.querySelector(".login-field .secret-input input"), password);
+      await new Promise((r) => setTimeout(r, 40));
+      this.click(d.querySelector(".login-submit"));
+      await new Promise((r) => setTimeout(r, waitMs));
+    },
     byText(selector, text) {
       return Array.from(document.querySelectorAll(selector)).find((e) => e.textContent?.includes(text));
     },
     store() {
-      const raw = dom.window.localStorage.getItem("nocturne.store.v1");
+      const raw = dom.window.localStorage.getItem(storeKeyOf(dom.window));
       if (!raw) return null;
       try {
         return JSON.parse(raw);

@@ -24,6 +24,8 @@ mock.seedConversation(uid, {
 mock.db.profiles.set(uid, { id: uid, email: "kovak@test.dev", plan: "free", plan_until: null });
 
 const t = await boot({
+  login: true,
+  path: "/masuk",
   respond: streamReply(["ok"]),
   route: mock.route.bind(mock),
   storage: {
@@ -36,16 +38,8 @@ const t = await boot({
 const { ok, wait, text } = t;
 await wait(300);
 
-// No session yet — sign in through the modal.
-/* The account control lives in the sidebar foot; `.sync-pill` was removed
- * from the topbar in the v23 bar cleanup. */
-t.click(document.querySelector(".account-btn"));
-await wait(200);
-t.setInput(document.querySelector('.modal input[type="email"]'), "kovak@test.dev");
-t.setInput(document.querySelector('.modal input[type="password"]'), "rahasia123");
-await wait(60);
-t.click(t.byText(".modal .btn", "Sign in"));
-await wait(900);
+// No session yet — sign in through the front door.
+await t.signIn("kovak@test.dev", "rahasia123", 900);
 
 const titles = [...document.querySelectorAll(".conv-title")].map((e) => e.textContent);
 ok("remote conversation arrived after sign in", titles.includes("Ditulis di laptop"), titles.join(" | "));

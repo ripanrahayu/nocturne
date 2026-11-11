@@ -1,9 +1,9 @@
 # Nocturne
 
-A local-first chat client for Claude, GPT and local models. Everything — chats,
-API keys, settings — lives in your browser's `localStorage`. There is no server,
-no account, and no telemetry: the only network traffic is the request your
-browser makes straight to the provider you configured.
+A chat client for Claude, GPT and local models. Using it requires an account
+(Supabase sign-in). API keys and settings stay in your browser's
+`localStorage`, and model requests go straight from your browser to the
+provider you configured.
 
 ```
 npm install
@@ -12,11 +12,13 @@ npm run build     # static site in dist/
 npm run preview   # serve the build
 ```
 
-## Sign-in and sync (optional)
+## Sign-in and sync (required)
 
-Nocturne is local-first: without credentials it needs no server at all. To let
-chats follow you between devices and to gate a Pro tier, connect a free Supabase
-project — see **[SETUP-SYNC.md](SETUP-SYNC.md)**. It takes about 15 minutes.
+Every chat belongs to a signed-in account; there is no account-free mode.
+Connect a free Supabase project before deploying — see
+**[SETUP-SYNC.md](SETUP-SYNC.md)**. It takes about 15 minutes. Without
+`VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` the app only shows a notice
+that sign-in is not available.
 
 Design rule: **provider API keys never leave the device.** Only conversations
 and presets sync, so a database leak cannot expose a key.

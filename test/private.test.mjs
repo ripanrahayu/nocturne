@@ -19,9 +19,9 @@ ok(
   "anyone with an account could reach the owner's balance",
 );
 ok(
-  "no session means the login screen, even in local mode",
-  /!syncApi\.session && \(privateMode \|\|/.test(app),
-  "localMode let a stranger past the gate",
+  "no session means the front door, for everyone",
+  /if \(!syncApi\.session\) \{\s*return \(\s*<SignedOut/.test(app) && !/localMode/.test(app),
+  "local mode let visitors past the gate",
 );
 /*
  * Two doors, both shut, and each tested by what it guards rather than by the
@@ -32,10 +32,13 @@ ok(
  * passing after sign-up was reopened. These look for the guard on each
  * specific control.
  */
-const localDoor = login.slice(login.indexOf("login-local"));
+/*
+ * The account-free door is gone for every build, not only private ones: no
+ * control, no handler, no flag read on startup.
+ */
 ok(
-  "the account-free door is hidden on a private build",
-  /\{!privateMode && \(/.test(login.slice(0, login.indexOf("login-local"))),
+  "there is no account-free door at all",
+  !/login-local|onLocal|login\.local/.test(login) && !/nocturne\.localmode/.test(app),
   "Continue without an account must not be offered",
 );
 

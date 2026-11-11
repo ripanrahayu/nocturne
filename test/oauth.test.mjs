@@ -16,6 +16,7 @@ const access = fakeJwt({ sub, email: "g@example.org", exp: 9999999999 });
 /* ---------- a successful redirect ---------- */
 
 const t2 = await boot({
+  login: true,
   respond: streamReply(["halo"]),
   hash: `access_token=${access}&refresh_token=rt_123&expires_in=3600&token_type=bearer`,
 });
@@ -37,6 +38,7 @@ ok("no react errors on a clean redirect", t2.errors.length === 0, t2.errors.slic
 /* ---------- the user denies access ---------- */
 
 const t3 = await boot({
+  login: true,
   respond: streamReply(["halo"]),
   hash: "error=access_denied&error_description=User+denied+access",
 });
@@ -46,14 +48,14 @@ ok("denied redirect explains itself", /denied|cancell?ed/i.test(t3.text()), t3.t
 
 /* ---------- garbage in the fragment ---------- */
 
-const t4 = await boot({ respond: streamReply(["halo"]), hash: "access_token=notajwt&refresh_token=x" });
+const t4 = await boot({ login: true, respond: streamReply(["halo"]), hash: "access_token=notajwt&refresh_token=x" });
 await t4.wait(500);
 ok("malformed token is rejected, not crashed", t4.errors.length === 0, t4.errors.slice(0, 2).join(" | "));
 ok("malformed token stores no session", !t4.dom.window.localStorage.getItem("nocturne.session.v1"));
 
 /* ---------- a normal visit must be untouched ---------- */
 
-const t5 = await boot({ respond: streamReply(["halo"]) });
+const t5 = await boot({ login: true, respond: streamReply(["halo"]) });
 await t5.wait(400);
 ok("plain visit still boots", !!t5.dom.window.document.querySelector("#root"), "");
 ok("plain visit has no session", !t5.dom.window.localStorage.getItem("nocturne.session.v1"));
