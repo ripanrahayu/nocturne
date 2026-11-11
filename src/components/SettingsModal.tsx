@@ -25,6 +25,8 @@ import { resetBrowserDead } from "../lib/dictation";
 import { listOllamaModels, listOpenAiModels } from "../lib/api";
 import { IconTrash, IconX } from "./Icons";
 import { SecretInput } from "./SecretInput";
+import { useRiverAccess } from "../lib/riverAccess";
+import { loadSession } from "../lib/supabase";
 import type { Memory } from "../lib/features";
 
 interface Props {
@@ -89,6 +91,7 @@ export function SettingsModal({
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [probeMsg, setProbeMsg] = useState<string | null>(null);
   const provider = PROVIDERS[settings.providerId];
+  const riverAccess = useRiverAccess(loadSession());
 
   const probeModels = async () => {
     setProbeMsg(t("model.refreshing"));
@@ -181,8 +184,9 @@ export function SettingsModal({
                   onChange={(e) => onChange({ providerId: e.target.value as ProviderId })}
                 >
                   {Object.values(PROVIDERS).map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <option key={p.id} value={p.id} disabled={p.id === "river" && riverAccess !== "allowed"}>
                       {p.id === "ollama" || p.id === "custom" ? t(`prov.${p.id}`) : p.label}
+                      {p.id === "river" && riverAccess !== "allowed" ? ` — ${t("sec.ownerOnly")}` : ""}
                     </option>
                   ))}
                 </select>
