@@ -58,7 +58,7 @@ export function UsagePanel({ onClose }: Props) {
     try {
       const session = loadSession();
       if (!session) {
-        setError("Sign in to see usage.");
+        setError(t("usage.signIn"));
         setRows([]);
         return;
       }
@@ -157,7 +157,7 @@ export function UsagePanel({ onClose }: Props) {
         className="modal usage-modal"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Usage"
+        aria-label={t("usage.title")}
       >
         <header className="usage-head">
           <div>
@@ -169,12 +169,12 @@ export function UsagePanel({ onClose }: Props) {
               className="icon-btn"
               onClick={() => void load()}
               disabled={busy}
-              title="Refresh"
-              aria-label="Refresh usage"
+              title={t("usage.refresh")}
+              aria-label={t("usage.refreshAria")}
             >
               <IconRefresh size={16} />
             </button>
-            <button className="icon-btn" onClick={onClose} aria-label="Close">
+            <button className="icon-btn" onClick={onClose} aria-label={t("app.close")}>
               <IconX size={16} />
             </button>
           </div>

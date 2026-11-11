@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { IconSpark } from "./Icons";
+import { t } from "../lib/i18n";
 
 /**
  * The front door.
@@ -69,8 +70,8 @@ export function LoginScreen({
     onClearError();
     setNotice(null);
 
-    if (!mail.trim()) return setNotice("Enter your email.");
-    if (pass.length < 6) return setNotice("Passwords are at least 6 characters.");
+    if (!mail.trim()) return setNotice(t("login.needEmail"));
+    if (pass.length < 6) return setNotice(t("login.needPass"));
 
     /*
      * Belt and braces. The switch that puts this form into sign-up mode is not
@@ -79,7 +80,7 @@ export function LoginScreen({
      * database. Refusing locally is cheaper than cleaning up afterwards.
      */
     if (mode === "signup" && privateMode) {
-      return setNotice("This build is invite-only. Ask the owner for an account.");
+      return setNotice(t("login.inviteOnly"));
     }
     /*
      * The switch is hidden when signup is closed, but a stale tab could still
@@ -88,7 +89,7 @@ export function LoginScreen({
      * collect Supabase's "Signups not allowed for this instance".
      */
     if (mode === "signup" && !signupReady) {
-      return setNotice("Sign-ups are closed. Ask the owner to create an account for you.");
+      return setNotice(t("login.signupClosed"));
     }
 
     setWorking(true);
@@ -98,7 +99,7 @@ export function LoginScreen({
       } else {
         const confirmed = await onSignUp(mail.trim(), pass);
         if (confirmed) return; // signed straight in, App swaps screens
-        setNotice("Account created. Check your email to confirm, then sign in.");
+        setNotice(t("login.created"));
         setMode("signin");
       }
     } catch (err) {
@@ -113,13 +114,12 @@ export function LoginScreen({
       <div className="login">
         <div className="login-card">
           <Brand />
-          <h1 className="login-title">No account needed</h1>
+          <h1 className="login-title">{t("login.noAccount")}</h1>
           <p className="login-sub">
-            This copy of Nocturne has no sync server configured. Everything stays on this
-            device, and you bring your own API key.
+            {t("login.noSyncBody")}
           </p>
           <button className="login-submit" onClick={onLocal}>
-            Start chatting
+            {t("login.start")}
           </button>
         </div>
       </div>
@@ -133,34 +133,34 @@ export function LoginScreen({
         <Brand />
 
         <h1 className="login-title">
-          {mode === "signin" ? "Welcome back" : "Create your account"}
+          {mode === "signin" ? t("login.welcome") : t("login.createTitle")}
         </h1>
         <p className="login-sub">
           {mode === "signin"
-            ? "Sign in to sync your conversations across devices."
-            : "One account, all your chats, on every device."}
+            ? t("login.subSignin")
+            : t("login.subSignup")}
         </p>
 
         <form className="login-form" onSubmit={submit}>
           <label className="login-field">
-            <span>Email</span>
+            <span>{t("acct.email")}</span>
             <input
               type="email"
               inputMode="email"
               autoComplete="email"
               autoCapitalize="none"
-              placeholder="you@example.com"
+              placeholder={t("login.emailPlaceholder")}
               value={mail}
               onChange={(e) => setMail(e.target.value)}
               disabled={disabled}
             />
           </label>
           <label className="login-field">
-            <span>Password</span>
+            <span>{t("acct.password")}</span>
             <input
               type="password"
               autoComplete={mode === "signin" ? "current-password" : "new-password"}
-              placeholder={mode === "signup" ? "At least 6 characters" : "Your password"}
+              placeholder={mode === "signup" ? t("login.passNew") : t("login.passCurrent")}
               value={pass}
               onChange={(e) => setPass(e.target.value)}
               disabled={disabled}
@@ -179,22 +179,22 @@ export function LoginScreen({
             disabled={disabled}
           >
             {working
-              ? "One moment…"
+              ? t("login.working")
               : mode === "signin"
-                ? "Sign in"
-                : "Create account"}
+                ? t("app.signIn")
+                : t("login.createAccount")}
           </button>
         </form>
 
         {googleReady && (
           <>
             <div className="login-divider">
-              <span>or</span>
+              <span>{t("login.or")}</span>
             </div>
 
             <button className="login-google" onClick={onGoogle} disabled={disabled}>
               <GoogleMark />
-              Continue with Google
+              {t("login.google")}
             </button>
           </>
         )}
@@ -206,7 +206,7 @@ export function LoginScreen({
           */}
         {!privateMode && signupReady && (
           <p className="login-switch">
-            {mode === "signin" ? "No account yet?" : "Already have one?"}{" "}
+            {mode === "signin" ? t("login.noAccountYet") : t("acct.haveOne")}{" "}
             <button
               type="button"
               onClick={() => {
@@ -215,20 +215,20 @@ export function LoginScreen({
                 onClearError();
               }}
             >
-              {mode === "signin" ? "Create one" : "Sign in"}
+              {mode === "signin" ? t("acct.createOne") : t("app.signIn")}
             </button>
           </p>
         )}
 
         {!privateMode && (
           <button className="login-local" onClick={onLocal}>
-            Continue without an account — chats stay on this device
+            {t("login.local")}
           </button>
         )}
       </div>
 
       <p className="login-foot">
-        Nocturne stores chats locally and sends your key only to the provider you choose.
+        {t("login.foot")}
       </p>
     </div>
   );

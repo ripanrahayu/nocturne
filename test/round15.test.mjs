@@ -94,9 +94,13 @@ const src = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
   const at = app.indexOf('className="starters"');
   const block = app.slice(at, at + 1600);
   ok("the starters are rendered", at > -1 && block.length > 200 && /STARTERS\.map/.test(block));
-  ok("hero cards use the append path", /setDraftAppend\(/.test(block));
+  /*
+   * A card now replaces the box and focuses it (fillTick + draft), instead of
+   * appending: two taps used to stack two prompts.
+   */
+  ok("hero cards fill the composer", /setFillText\(body\)/.test(block) && /setFillTick\(/.test(block));
   ok("hero cards do not write the draft directly", !/setDraft\(/.test(block));
-  ok("hero cards do not bump fillTick", !/setFillTick/.test(block));
+  ok("the composer receives the fill text", /draft=\{fillText\}/.test(app));
 }
 
 /* =========================== #7 the presets ============================= */
@@ -171,8 +175,8 @@ const src = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
   /* Stop is the send button in ember, not a grey box. */
   ok("stop is ember", /\.send-btn\.stop\s*\{[^}]*var\(--ember\)/.test(css));
 
-  /* One pill around the whole metadata row. */
-  ok("the metadata row is one pill", /\.meta-one\s*\{[^}]*border-radius:\s*999px/.test(css));
+  /* Each metadata fact is its own pill now, as requested. */
+  ok("the metadata facts are pills", /\.meta-pill\s*\{[^}]*border-radius:\s*999px/.test(css));
 }
 
 /* ====================== #15-#21 the translations ======================== */

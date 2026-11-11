@@ -124,7 +124,12 @@ function load(): Store {
        * saved 4096 (or lower) is lifted once. A value chosen afterwards sticks.
        */
       if (!window.localStorage.getItem(MAX_TOKENS_MIGRATED)) {
-        if (settings.maxTokens <= 4096) settings.maxTokens = DEFAULT_SETTINGS.maxTokens;
+        if (settings.maxTokens <= 4096) {
+          settings.maxTokens = DEFAULT_SETTINGS.maxTokens;
+          // Written back at once: load() can run twice (StrictMode), and the
+          // second run must see the lifted value, not the flag alone.
+          window.localStorage.setItem(STORE_KEY, JSON.stringify({ ...parsed, settings }));
+        }
         window.localStorage.setItem(MAX_TOKENS_MIGRATED, "1");
       }
       return {

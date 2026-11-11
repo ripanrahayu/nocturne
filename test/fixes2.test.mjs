@@ -194,8 +194,8 @@ ok("the language is labelled", /code-lang/.test(md));
 /* ---------------------- token labels are spelled out ------------------- */
 
 const mv = fs.readFileSync(new URL("../src/components/MessageView.tsx", import.meta.url), "utf8");
-ok("input tokens are labelled", /in<\/span>/.test(mv));
-ok("output tokens are labelled", /out<\/span>/.test(mv));
+ok("input tokens are labelled", /in<\/span>/.test(mv) || /t\("msg\.tokIn"\)/.test(mv));
+ok("output tokens are labelled", /out<\/span>/.test(mv) || /t\("msg\.tokOut"\)/.test(mv));
 ok("the cryptic arrows are gone", !/formatTokens\(usage\.inputTokens\)\}↑/.test(mv));
 
 /* ------------------------ stop while streaming ------------------------- */

@@ -1,4 +1,5 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { t } from "./i18n";
 import { tokenize } from "./highlight";
 
 /**
@@ -224,8 +225,8 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
     <div className="code-wrap">
       <div className="code-bar">
         <span className="code-lang">{lang || "text"}</span>
-        <button className="code-copy" onClick={copy} aria-label={copied ? "Copied" : "Copy code"}>
-          {copied ? "Copied" : "Copy"}
+        <button className="code-copy" onClick={copy} aria-label={copied ? t("reply.copied") : t("reply.copy")}>
+          {copied ? t("reply.copied") : t("reply.copy")}
         </button>
       </div>
       <pre className="code-block">

@@ -81,16 +81,14 @@ import { followUps } from "./lib/followups";
  * kept: a wall of mixed-script noise is not a reply, and leaving it there
  * makes the conversation look broken for anyone reading it later.
  */
-const GARBLED =
-  "That reply came back as mixed-language noise instead of an answer, so it was discarded. Retry, or choose another model in the top bar.";
+const garbledMessage = () => t("error.garbledReply");
 
 /**
  * Shown when the model spent its whole output budget before writing anything.
  * Long logs make reasoning models think past the limit; the fix is a shorter
  * question or a model that answers directly, not a retry of the same thing.
  */
-const BUDGET =
-  "That model used up its whole reply budget on hidden reasoning before writing an answer. Ask something narrower, or switch to a model that answers directly.";
+const budgetMessage = () => t("error.budgetReply");
 
 /** Narrow enough that long labels must be shortened. */
 const NARROW_QUERY = "(max-width: 560px)";
@@ -106,7 +104,7 @@ function PrivateNotice() {
       <div className="login-card">
         <h1 className="login-title">Nocturne</h1>
         <p className="login-sub">
-          This is a private instance. Sign in with the owner account to use it.
+          {t("private.notice")}
         </p>
       </div>
     </div>
@@ -471,7 +469,7 @@ export default function App() {
             turnStop = stopReason;
             store.updateMessage(convId, assistantId, {
               stopReason,
-              error: isLengthStop(stopReason) && !turnText.trim() ? BUDGET : undefined,
+              error: isLengthStop(stopReason) && !turnText.trim() ? budgetMessage() : undefined,
             });
           },
           onError: (message) => {
@@ -492,7 +490,7 @@ export default function App() {
           // keeping it as one wastes the next person's read.
           onGarbled: () => {
             turnFailed = true;
-            store.updateMessage(convId, assistantId, { error: GARBLED, content: "" });
+            store.updateMessage(convId, assistantId, { error: garbledMessage(), content: "" });
           },
         },
       );
@@ -606,12 +604,12 @@ export default function App() {
             turnStop = stopReason;
             store.updateMessage(conversation.id, assistantId, {
               stopReason,
-              error: isLengthStop(stopReason) && !turnText.trim() ? BUDGET : undefined,
+              error: isLengthStop(stopReason) && !turnText.trim() ? budgetMessage() : undefined,
             });
           },
           onGarbled: () => {
             turnFailed = true;
-            store.updateMessage(conversation.id, assistantId, { error: GARBLED, content: "" });
+            store.updateMessage(conversation.id, assistantId, { error: garbledMessage(), content: "" });
           },
           onError: (message) => {
             turnFailed = true;
@@ -888,7 +886,7 @@ export default function App() {
       ),
       "application/json",
     );
-    showToast("Backup downloaded");
+    showToast(t("app.backupDone"));
   };
 
   const importAll = (file: File) => {
@@ -897,22 +895,22 @@ export default function App() {
       try {
         const json = JSON.parse(String(reader.result));
         if (!Array.isArray(json.conversations) && !Array.isArray(json.presets))
-          throw new Error("Not a Nocturne backup");
+          throw new Error(t("app.notBackup"));
         store.importStore({
           conversations: json.conversations ?? [],
           presets: json.presets,
           settings: json.settings,
         });
-        showToast("Import complete");
+        showToast(t("app.importDone"));
       } catch (err) {
-        showToast(`Import failed: ${(err as Error).message}`);
+        showToast(t("app.importFailed", { msg: (err as Error).message }));
       }
     };
     reader.readAsText(file);
   };
 
   const wipe = () => {
-    if (!confirm("Delete every conversation, preset, key and setting? This cannot be undone."))
+    if (!confirm(t("app.confirmWipe")))
       return;
     window.localStorage.removeItem("nocturne.store.v1");
     location.reload();
@@ -1030,7 +1028,7 @@ export default function App() {
   );
   const onSavePresetMessage = useCallback(
     (text: string) => {
-      const name = text.replace(/\s+/g, " ").trim().slice(0, 42) || "Preset";
+      const name = text.replace(/\s+/g, " ").trim().slice(0, 42) || t("app.savedPreset");
       store.createPreset(name, text);
       showToast(t("app.savedToLibrary"));
     },
@@ -1172,7 +1170,7 @@ export default function App() {
       )}
 
       <main className="main">
-        <div className={`topbar${usageOpen ? " under-sheet" : ""}`}>
+        <div className="topbar" data-under-sheet={usageOpen || undefined}>
           <button
             className="icon-btn"
             onClick={() => setSidebarOpen((v) => !v)}
@@ -1218,7 +1216,7 @@ export default function App() {
             <button
               className={`icon-btn${chatMenuOpen ? " active" : ""}`}
               onClick={() => setChatMenuOpen((v) => !v)}
-              title="More"
+              title={t("app.more")}
               aria-haspopup="menu"
               aria-expanded={chatMenuOpen}
             >
@@ -1615,12 +1613,12 @@ export default function App() {
           plan={syncApi.plan}
           syncLabel={
             syncApi.sync === "syncing"
-              ? "Syncing…"
+              ? t("sync.syncing")
               : syncApi.sync === "synced"
-                ? "Up to date"
+                ? t("sync.synced")
                 : syncApi.sync === "offline"
-                  ? "Offline — changes are queued locally"
-                  : "Not synced yet"
+                  ? t("sync.offline")
+                  : t("sync.idle")
           }
           error={syncApi.error}
           onGoogle={syncApi.signInWithGoogle}
@@ -1666,7 +1664,7 @@ export default function App() {
                  * from a network drop, and that cost a whole round of guessing.
                  */
                 const detail = err instanceof Error ? err.message : String(err);
-                showToast(`Memory not saved: ${detail}`);
+                showToast(t("app.memSaveFail", { detail }));
               });
           }}
           onDeleteMemory={(id) => {
@@ -1679,7 +1677,7 @@ export default function App() {
             deleteMemory(session, id).catch((err) => {
               if (gone) setMemories((prev) => [gone, ...prev]);
               const detail = err instanceof Error ? err.message : String(err);
-              showToast(`Memory not removed: ${detail}`);
+              showToast(t("app.memRemoveFail", { detail }));
             });
           }}
           settings={settings}

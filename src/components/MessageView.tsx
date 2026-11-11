@@ -20,14 +20,14 @@ import { t } from "../lib/i18n";
 
 function UsageBadge({ usage, model }: { usage: Usage; model?: string }) {
   if (!usage.inputTokens && !usage.outputTokens) return null;
-  const title = `${model ?? ""}\ninput ${usage.inputTokens} tokens · output ${usage.outputTokens} tokens`;
+  const title = `${model ?? ""}\n${t("msg.tokTitle", { in: usage.inputTokens, out: usage.outputTokens })}`;
   /* Tokens and cost are separate pills, like the clock and word count. */
   return (
     <>
       <span className="meta-pill tok-pill" title={title}>
-        <span className="tok-in">{formatTokens(usage.inputTokens)} in</span>
+        <span className="tok-in">{formatTokens(usage.inputTokens)} {t("msg.tokIn")}</span>
         <span className="tok-dot">·</span>
-        <span className="tok-out">{formatTokens(usage.outputTokens)} out</span>
+        <span className="tok-out">{formatTokens(usage.outputTokens)} {t("msg.tokOut")}</span>
       </span>
       {usage.costUsd > 0 && (
         <span className="meta-pill cost-pill" title={title}>
@@ -142,12 +142,12 @@ function MessageViewInner({
         {message.stopReason === "aborted" && <span>· {t("msg.stopped")}</span>}
 
         {hasSiblings && (
-          <div className="branch-nav" title="Switch between versions">
+          <div className="branch-nav" title={t("msg.versions")}>
             <button
               className="branch-arrow"
               onClick={() => step(-1)}
               disabled={idx <= 0}
-              aria-label="Previous version"
+              aria-label={t("msg.prevVersion")}
             >
               ‹
             </button>
@@ -158,7 +158,7 @@ function MessageViewInner({
               className="branch-arrow"
               onClick={() => step(1)}
               disabled={idx >= siblings.length - 1}
-              aria-label="Next version"
+              aria-label={t("msg.nextVersion")}
             >
               ›
             </button>
@@ -213,7 +213,7 @@ function MessageViewInner({
                     setEditing(false);
                   }}
                 >
-                  Cancel
+                  {t("lib.cancel")}
                 </button>
                 <button
                   className="btn primary"
@@ -222,11 +222,11 @@ function MessageViewInner({
                     setEditing(false);
                   }}
                 >
-                  Send
+                  {t("composer.send")}
                 </button>
               </div>
               <div className="hint" style={{ marginTop: 6, textAlign: "right" }}>
-                Sends as a new branch — nothing below it is lost.
+                {t("msg.editHint")}
               </div>
             </div>
           ) : (
@@ -258,7 +258,7 @@ function MessageViewInner({
               <p className="truncated-note" role="note">
                 {t("msg.truncatedWhy", {
                   n: message.usage?.outputTokens
-                    ? ` (${formatTokens(message.usage.outputTokens)} token)`
+                    ? ` (${t("msg.tokenCount", { n: formatTokens(message.usage.outputTokens) })})`
                     : "",
                 })}
               </p>
@@ -368,9 +368,9 @@ function MessageViewInner({
             <button
               className="act"
               onClick={() => onDeleteBranch(message.id)}
-              title="Remove this version and everything under it"
+              title={t("msg.deleteVersionTitle")}
             >
-              Delete version
+              {t("msg.deleteVersion")}
             </button>
           )}
         </div>

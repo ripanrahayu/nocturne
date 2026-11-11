@@ -2655,7 +2655,7 @@ body {
  * wordmark and buttons still peeked out above the sheet and read as the panel
  * being pushed under the bar.
  */
-.topbar.under-sheet {
+.topbar[data-under-sheet] {
   visibility: hidden;
 }
 @media (max-width: 520px) {

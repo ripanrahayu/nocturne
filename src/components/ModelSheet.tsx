@@ -185,7 +185,7 @@ export function ModelSheet({
                     aria-pressed={opt.level === effort}
                   >
                     <IconSpark size={12} />
-                    {opt.label}
+                    {t(`effort.${opt.level}`)}
                   </button>
                 ))}
               </div>

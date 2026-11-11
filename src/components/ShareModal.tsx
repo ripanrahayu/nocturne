@@ -52,13 +52,13 @@ export function ShareModal({ session, conversation, messages, onClose }: Props) 
         messages: messages.map((m) => ({ role: m.role, content: m.content })),
         sharedAt: new Date().toISOString(),
       });
-      if (!row) throw new Error("No link was returned");
+      if (!row) throw new Error(t("share.noLink"));
       setLinks((prev) => [row, ...prev]);
       await copyText(urlFor(row.token));
       setCopied(row.token);
       setTimeout(() => setCopied(null), 1600);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create a link");
+      setError(err instanceof Error ? err.message : t("share.createFail"));
     } finally {
       setBusy(false);
     }
@@ -69,7 +69,7 @@ export function ShareModal({ session, conversation, messages, onClose }: Props) 
       <div className="modal">
         <div className="modal-head">
           <div className="modal-title">{t("share.title")}</div>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
+          <button className="icon-btn" onClick={onClose} aria-label={t("app.close")}>
             <IconX size={16} />
           </button>
         </div>
@@ -104,7 +104,7 @@ export function ShareModal({ session, conversation, messages, onClose }: Props) 
                     </span>
                     <button
                       className="icon-btn"
-                      title="Copy link"
+                      title={t("share.copyLink")}
                       onClick={async () => {
                         await copyText(urlFor(l.token));
                         setCopied(l.token);
@@ -115,13 +115,13 @@ export function ShareModal({ session, conversation, messages, onClose }: Props) 
                     </button>
                     <button
                       className="icon-btn"
-                      title="Revoke"
+                      title={t("share.revoke")}
                       onClick={async () => {
                         setLinks((prev) => prev.filter((x) => x.token !== l.token));
                         try {
                           await deleteShare(session, l.token);
                         } catch {
-                          setError("Could not revoke that link");
+                          setError(t("share.revokeFail"));
                           reload();
                         }
                       }}
@@ -175,7 +175,7 @@ export function SharedView({ token }: { token: string }) {
   }, [token]);
 
   if (state.kind === "loading") {
-    return <div className="shared-view shared-note">Loading…</div>;
+    return <div className="shared-view shared-note">{t("share.loading")}</div>;
   }
 
   if (state.kind === "missing") {
@@ -184,7 +184,7 @@ export function SharedView({ token }: { token: string }) {
         <h1>{t("share.notFound")}</h1>
         <p>{t("share.revoked")}</p>
         <a className="btn primary" href="/">
-          Open Nocturne
+          {t("share.open")}
         </a>
       </div>
     );
@@ -202,7 +202,7 @@ export function SharedView({ token }: { token: string }) {
       <div className="shared-thread">
         {state.messages.map((m, i) => (
           <article key={i} className={`shared-msg ${m.role}`}>
-            <div className="shared-who">{m.role === "user" ? "You" : "Assistant"}</div>
+            <div className="shared-who">{m.role === "user" ? t("app.you") : t("share.assistant")}</div>
             {/*
              * The same renderer the chat view uses.
              *
@@ -224,7 +224,7 @@ export function SharedView({ token }: { token: string }) {
 
       <footer className="shared-foot">
         <a className="btn" href="/">
-          Open Nocturne
+          {t("share.open")}
         </a>
       </footer>
     </div>

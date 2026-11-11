@@ -96,7 +96,7 @@ export function Sidebar({
   for (const conv of sorted) {
     // While searching, the date groups are noise: a flat result list is easier
     // to scan than "Today / Yesterday / Previous 7 days" with one hit each.
-    const label = needle ? "Results" : conv.pinned ? "Pinned" : groupLabel(conv.updatedAt);
+    const label = needle ? t("group.results") : conv.pinned ? t("group.pinned") : groupLabel(conv.updatedAt);
     const last = groups[groups.length - 1];
     if (last && last.label === label) last.items.push(conv);
     else groups.push({ label, items: [conv] });
@@ -134,7 +134,7 @@ export function Sidebar({
           }}
         />
         {query && (
-          <button className="conv-search-clear" aria-label="Clear search" onClick={() => setQuery("")}>
+          <button className="conv-search-clear" aria-label={t("app.clearSearch")} onClick={() => setQuery("")}>
             ×
           </button>
         )}
@@ -191,7 +191,7 @@ export function Sidebar({
                     >
                       <button
                         className="icon-btn-sm"
-                        title="Rename"
+                        title={t("app.rename")}
                         onClick={(e) => {
                           e.stopPropagation();
                           setEditingId(conv.id);
@@ -202,7 +202,7 @@ export function Sidebar({
                       </button>
                       <button
                         className="icon-btn-sm"
-                        title={conv.pinned ? "Unpin" : "Pin"}
+                        title={conv.pinned ? t("app.unpin") : t("app.pin")}
                         onClick={(e) => {
                           e.stopPropagation();
                           onTogglePin(conv.id);
@@ -212,7 +212,7 @@ export function Sidebar({
                       </button>
                       <button
                         className="icon-btn-sm"
-                        title="Delete"
+                        title={t("app.delete")}
                         onClick={(e) => {
                           e.stopPropagation();
                           const count = Object.keys(conv.messages).length;

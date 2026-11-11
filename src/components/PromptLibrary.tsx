@@ -49,7 +49,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
 
   const save = () => {
     if (!editing) return;
-    const name = editing.name.trim() || "Untitled preset";
+    const name = editing.name.trim() || t("lib.untitled");
     if (editing.id) {
       onUpdate(editing.id, { name, body: editing.body, description: editing.description });
     } else {
@@ -85,7 +85,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
           <button className="btn ghost" onClick={startNew} style={{ marginRight: 8 }}>
             <IconPlus size={13} /> {t("lib.new")}
           </button>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
+          <button className="icon-btn" onClick={onClose} aria-label={t("app.close")}>
             <IconX size={17} />
           </button>
         </div>
@@ -97,16 +97,16 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
               <input
                 className="input"
                 autoFocus
-                placeholder="e.g. Code review"
+                placeholder={t("lib.namePlaceholder")}
                 value={editing.name}
                 onChange={(e) => setEditing({ ...editing, name: e.target.value })}
               />
             </div>
             <div className="field">
-              <label>Description (optional)</label>
+              <label>{t("lib.descLabel")}</label>
               <input
                 className="input"
-                placeholder="What this preset is for"
+                placeholder={t("lib.descPlaceholder")}
                 value={editing.description ?? ""}
                 onChange={(e) => setEditing({ ...editing, description: e.target.value })}
               />
@@ -116,7 +116,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
               <textarea
                 className="textarea"
                 style={{ minHeight: 200 }}
-                placeholder={"Review this {{language}} code for bugs and unclear names:\n\n{{code}}"}
+                placeholder={t("lib.bodyPlaceholder")}
                 value={editing.body}
                 onChange={(e) => setEditing({ ...editing, body: e.target.value })}
               />
@@ -135,10 +135,10 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
                   setComposing(false);
                 }}
               >
-                Cancel
+                {t("lib.cancel")}
               </button>
               <button className="btn primary" onClick={save} disabled={!editing.body.trim()}>
-                {composing ? "Create" : "Save"}
+                {composing ? t("lib.create") : t("lib.save")}
               </button>
             </div>
           </div>
@@ -164,10 +164,10 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
             ))}
             <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
               <button className="btn ghost" onClick={() => setFilling(null)}>
-                Back
+                {t("lib.back")}
               </button>
               <button className="btn primary" onClick={commitFill}>
-                Insert into composer
+                {t("lib.insert")}
               </button>
             </div>
           </div>
@@ -199,7 +199,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
                 <div className="hint" style={{ textAlign: "center", padding: "24px 0" }}>
                   {presets.length === 0
                     ? t("lib.emptyHint")
-                    : "Nothing matches that search."}
+                    : t("lib.noMatch")}
                 </div>
               ) : (
                 filtered.map((p) => {
@@ -242,7 +242,7 @@ export function PromptLibrary({ presets, onCreate, onUpdate, onDelete, onUse, on
                           <button
                             className="act"
                             onClick={() => {
-                              if (confirm(`Delete preset "${p.name}"?`)) onDelete(p.id);
+                              if (confirm(t("lib.confirmDelete", { name: p.name }))) onDelete(p.id);
                             }}
                           >
                             <IconTrash size={12} />

@@ -51,7 +51,7 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
       <div className="modal projects-modal">
         <div className="modal-head">
           <div className="modal-title">{t("tab.projects")}</div>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
+          <button className="icon-btn" onClick={onClose} aria-label={t("app.close")}>
             <IconX size={16} />
           </button>
         </div>
@@ -61,7 +61,7 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
             <div className="projects-new">
               <input
                 value={nameDraft}
-                placeholder="New project name"
+                placeholder={t("proj.newName")}
                 maxLength={80}
                 onChange={(e) => setNameDraft(e.target.value)}
                 onKeyDown={async (e) => {
@@ -75,7 +75,7 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
                       setFiles([]);
                     }
                   } catch (err) {
-                    setError(err instanceof Error ? err.message : "Could not create the project");
+                    setError(err instanceof Error ? err.message : t("proj.createFail"));
                   }
                 }}
               />
@@ -92,7 +92,7 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
                       setFiles([]);
                     }
                   } catch (err) {
-                    setError(err instanceof Error ? err.message : "Could not create the project");
+                    setError(err instanceof Error ? err.message : t("proj.createFail"));
                   }
                 }}
               >
@@ -102,8 +102,7 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
 
             {projects.length === 0 && (
               <p className="hint" style={{ padding: "8px 2px" }}>
-                A project groups chats around one thing, with instructions and reference files that
-                every chat in it starts from.
+                {t("proj.intro")}
               </p>
             )}
 
@@ -138,7 +137,7 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
                         await updateProject(session, active.id, { name });
                         onChanged();
                       } catch (err) {
-                        setError(err instanceof Error ? err.message : "Could not rename");
+                        setError(err instanceof Error ? err.message : t("proj.renameFail"));
                       }
                     }}
                   />
@@ -150,7 +149,7 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
                     defaultValue={active.instructions}
                     rows={5}
                     maxLength={8000}
-                    placeholder="What every chat in this project should know or do."
+                    placeholder={t("proj.instrPlaceholder")}
                     onBlur={async (e) => {
                       const instructions = e.target.value;
                       if (instructions === active.instructions) return;
@@ -158,13 +157,12 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
                         await updateProject(session, active.id, { instructions });
                         onChanged();
                       } catch (err) {
-                        setError(err instanceof Error ? err.message : "Could not save");
+                        setError(err instanceof Error ? err.message : t("proj.saveFail"));
                       }
                     }}
                   />
                   <p className="hint">
-                    Prepended to the system prompt of every chat in this project. Costs tokens on
-                    every message.
+                    {t("proj.instrHint")}
                   </p>
                 </div>
 
@@ -188,7 +186,7 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
                               await deleteProjectFile(session, f.id);
                               setFiles((prev) => prev.filter((x) => x.id !== f.id));
                             } catch {
-                              setError("Could not remove that file");
+                              setError(t("proj.removeFileFail"));
                             }
                           }}
                         >
@@ -201,7 +199,7 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
                   <div className="memory-add" style={{ marginTop: 8 }}>
                     <input
                       value={fileName}
-                      placeholder="filename.md"
+                      placeholder={t("proj.fileNamePlaceholder")}
                       maxLength={120}
                       onChange={(e) => setFileName(e.target.value)}
                     />
@@ -209,7 +207,7 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
                   <textarea
                     value={fileBody}
                     rows={4}
-                    placeholder="Paste the file's text here."
+                    placeholder={t("proj.fileBodyPlaceholder")}
                     onChange={(e) => setFileBody(e.target.value)}
                   />
                   <button
@@ -228,11 +226,11 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
                         setFileName("");
                         setFileBody("");
                       } catch (err) {
-                        setError(err instanceof Error ? err.message : "Could not add the file");
+                        setError(err instanceof Error ? err.message : t("proj.addFileFail"));
                       }
                     }}
                   >
-                    Add file
+                    {t("proj.addFile")}
                   </button>
                 </div>
 
@@ -240,7 +238,7 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
                   <button
                     className="btn ghost danger"
                     onClick={async () => {
-                      if (!confirm(`Delete "${active.name}"? Its chats stay, but leave the project.`)) {
+                      if (!confirm(t("proj.confirmDelete", { name: active.name }))) {
                         return;
                       }
                       try {
@@ -249,11 +247,11 @@ export function ProjectsModal({ session, projects, onClose, onChanged }: Props) 
                         setFiles([]);
                         onChanged();
                       } catch (err) {
-                        setError(err instanceof Error ? err.message : "Could not delete");
+                        setError(err instanceof Error ? err.message : t("proj.deleteFail"));
                       }
                     }}
                   >
-                    Delete project
+                    {t("proj.delete")}
                   </button>
                 </div>
               </>

@@ -90,7 +90,7 @@ export function SettingsModal({
   const provider = PROVIDERS[settings.providerId];
 
   const probeModels = async () => {
-    setProbeMsg("Checking…");
+    setProbeMsg(t("model.refreshing"));
     setOllamaModels([]);
     try {
       const models =
@@ -99,10 +99,10 @@ export function SettingsModal({
           : await listOllamaModels(settings.customBaseUrl || PROVIDERS.ollama.baseUrl);
       setOllamaModels(models);
       setProbeMsg(
-        models.length ? `Found ${models.length} model(s)` : "Connected, but the endpoint listed no models",
+        models.length ? t("set.foundModels", { n: models.length }) : t("set.noModels"),
       );
     } catch (err) {
-      setProbeMsg(`Failed: ${(err as Error).message}`);
+      setProbeMsg(t("set.failed", { msg: (err as Error).message }));
     }
   };
 
@@ -144,7 +144,7 @@ export function SettingsModal({
       <div className="modal" role="dialog" aria-modal="true">
         <div className="modal-head">
           <div className="modal-title">{t("app.settings")}</div>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
+          <button className="icon-btn" onClick={onClose} aria-label={t("app.close")}>
             <IconX size={17} />
           </button>
         </div>
@@ -173,7 +173,7 @@ export function SettingsModal({
           {tab === "provider" && (
             <>
               <div className="field">
-                <label>Provider</label>
+                <label>{t("settings.provider")}</label>
                 <select
                   className="select"
                   value={settings.providerId}
@@ -181,12 +181,12 @@ export function SettingsModal({
                 >
                   {Object.values(PROVIDERS).map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.label}
+                      {p.id === "ollama" || p.id === "custom" ? t(`prov.${p.id}`) : p.label}
                     </option>
                   ))}
                 </select>
                 <div className="hint">
-                  Endpoint: <code>{provider.baseUrl || "(set below)"}</code> · protocol{" "}
+                  {t("set.endpoint")} <code>{provider.baseUrl || t("set.setBelow")}</code> · {t("set.protocol")}{" "}
                   <code>{provider.protocol}</code>
                 </div>
               </div>
@@ -211,24 +211,21 @@ export function SettingsModal({
                   <div className="hint">
                     {provider.id === "custom" ? (
                       <>
-                        Any OpenAI-compatible server: OpenRouter, LiteLLM, vLLM, LM Studio or your own
-                        gateway. Paste the base URL only; the app appends{" "}
-                        <code>/v1/chat/completions</code>.
+                        {t("set.customHint1")} <code>/v1/chat/completions</code>.
                         <br />
-                        The browser calls this endpoint directly, so it must return{" "}
-                        <code>access-control-allow-origin</code>. If it does not, you need a small
-                        server-side proxy in front of it.
+                        {t("set.customHint2")} <code>access-control-allow-origin</code>.{" "}
+                        {t("set.customHint3")}
                       </>
                     ) : (
                       <>
-                        Must speak the OpenAI <code>/v1/chat/completions</code> shape. Start Ollama with{" "}
-                        <code>OLLAMA_ORIGINS=*</code> so the browser can reach it.
+                        {t("set.ollamaHint1")} <code>/v1/chat/completions</code> {t("set.ollamaHint2")}{" "}
+                        <code>OLLAMA_ORIGINS=*</code> {t("set.ollamaHint3")}
                       </>
                     )}
                   </div>
                   <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                     <button className="btn ghost" onClick={probeModels}>
-                      {provider.id === "custom" ? "Test connection" : "Probe models"}
+                      {provider.id === "custom" ? t("set.testConnection") : t("set.probeModels")}
                     </button>
                     {probeMsg && <span className="hint">{probeMsg}</span>}
                   </div>
@@ -239,7 +236,7 @@ export function SettingsModal({
                           key={m}
                           className="chip"
                           onClick={() => onChange({ customModel: m })}
-                          title="Use this model"
+                          title={t("set.useModel")}
                         >
                           {m}
                         </button>
@@ -254,20 +251,19 @@ export function SettingsModal({
                   <label>{t("set.modelId")}</label>
                   <input
                     className="input mono"
-                    placeholder="e.g. deepseek-ai/DeepSeek-V3 or gpt-4o-mini"
+                    placeholder={t("set.modelIdPlaceholder")}
                     value={settings.customModel}
                     onChange={(e) => onChange({ customModel: e.target.value })}
                   />
                   <div className="hint">
-                    Exactly as the endpoint spells it. Use <b>{t("set.testConnection")}</b> above to list what it
-                    offers.
+                    {t("set.modelHintA")} <b>{t("set.testConnection")}</b> {t("set.modelHintB")}
                   </div>
                 </div>
               )}
 
               {provider.needsKey && (
                 <div className="field">
-                  <label>{PROVIDERS[settings.providerId].label} API key</label>
+                  <label>{PROVIDERS[settings.providerId].label} {t("settings.apiKey")}</label>
                   <input
                     className="input mono"
                     type="password"
@@ -282,13 +278,12 @@ export function SettingsModal({
                     }
                   />
                   <div className="hint">
-                    Stored in this browser only (localStorage). Requests go straight from your device to
-                    the provider — there is no middle server.
+                    {t("set.keyHint")}
                     {provider.id === "anthropic" && (
                       <>
                         {" "}
-                        Anthropic requires the <code>anthropic-dangerous-direct-browser-access</code> header,
-                        which this client sends.
+                        {t("set.anthropicHintA")} <code>anthropic-dangerous-direct-browser-access</code>{" "}
+                        {t("set.anthropicHintB")}
                       </>
                     )}
                   </div>
@@ -306,19 +301,19 @@ export function SettingsModal({
                 nothing to do with each other. The key never leaves this device.
               */}
               <div className="field">
-                <label>Dictation (speech to text)</label>
+                <label>{t("set.dictation")}</label>
                 <label className="check">
                   <input
                     type="checkbox"
                     checked={tr.enabled}
                     onChange={(e) => onChange({ transcription: { ...tr, enabled: e.target.checked } })}
                   />
-                  <span>Dictate by recording audio and transcribing it</span>
+                  <span>{t("set.dictateByRecording")}</span>
                 </label>
                 <div className="hint">
                   {recorderOk
-                    ? "Used when this browser has no speech recogniser of its own. The recording goes straight to the provider below with your key — nothing passes through our server."
-                    : "This browser cannot record audio, so this cannot be used here. The microphone key on your keyboard still works."}
+                    ? t("set.dictateHintOk")
+                    : t("set.dictateHintNo")}
                 </div>
                 {/*
                   A way back from a remembered decision.
@@ -333,14 +328,14 @@ export function SettingsModal({
                   resetBrowserDead();
                   setEngineReset(true);
                 }}>
-                  {engineReset ? "Forgotten — the browser recogniser will be tried again" : "Forget that the browser recogniser failed"}
+                  {engineReset ? t("set.engineForgotten") : t("set.engineForget")}
                 </button>
               </div>
 
               {tr.enabled && (
                 <>
                   <div className="field">
-                    <label>Service</label>
+                    <label>{t("set.service")}</label>
                     <select
                       className="input"
                       value={tr.provider}
@@ -366,11 +361,11 @@ export function SettingsModal({
                         </option>
                       ))}
                     </select>
-                    <div className="hint">{tp.note}</div>
+                    <div className="hint">{t(`tnote.${tr.provider}`)}</div>
                   </div>
 
                   <div className="field">
-                    <label>{tp.label} API key</label>
+                    <label>{tp.label} {t("settings.apiKey")}</label>
                     <input
                       className="input mono"
                       type="password"
@@ -381,8 +376,7 @@ export function SettingsModal({
                       onChange={(e) => onChange({ transcription: { ...tr, apiKey: e.target.value } })}
                     />
                     <div className="hint">
-                      Stored in this browser only. {tp.label} charges per minute of audio, about $0.04 an hour on
-                      the model below, so dictating costs almost nothing. Get a key at{" "}
+                      {t("set.tKeyHint", { label: tp.label })} {t("set.getKeyAt")}{" "}
                       <a href={tp.keyUrl} target="_blank" rel="noreferrer noopener">
                         {tp.keyUrl.replace("https://", "")}
                       </a>
@@ -391,7 +385,7 @@ export function SettingsModal({
                   </div>
 
                   <div className="field">
-                    <label>Model</label>
+                    <label>{t("settings.model")}</label>
                     <select
                       className="input"
                       value={tr.model}
@@ -406,19 +400,18 @@ export function SettingsModal({
                   </div>
 
                   <div className="field">
-                    <label>Language</label>
+                    <label>{t("settings.language")}</label>
                     <select
                       className="input"
                       value={tr.language}
                       onChange={(e) => onChange({ transcription: { ...tr, language: e.target.value } })}
                     >
-                      <option value="id">Indonesian</option>
-                      <option value="en">English</option>
-                      <option value="">Detect automatically</option>
+                      <option value="id">{t("set.langIndonesian")}</option>
+                      <option value="en">{t("set.langEnglish")}</option>
+                      <option value="">{t("set.langDetect")}</option>
                     </select>
                     <div className="hint">
-                      Telling the service the language is measurably faster and more accurate than letting it
-                      guess.
+                      {t("set.langHint")}
                     </div>
                   </div>
                 </>
@@ -430,7 +423,7 @@ export function SettingsModal({
             <>
               <div className="field">
                 <label>{t("settings.language")}</label>
-                <div className="theme-choices" role="radiogroup" aria-label="Language">
+                <div className="theme-choices" role="radiogroup" aria-label={t("settings.language")}>
                   {(["en", "id"] as Lang[]).map((l) => (
                     <button
                       key={l}
@@ -451,7 +444,7 @@ export function SettingsModal({
 
               <div className="field">
                 <label>{t("settings.theme")}</label>
-                <div className="theme-choices" role="radiogroup" aria-label="Theme">
+                <div className="theme-choices" role="radiogroup" aria-label={t("settings.theme")}>
                   {(["dark", "light", "auto"] as Theme[]).map((choice) => (
                     <button
                       key={choice}
@@ -474,7 +467,7 @@ export function SettingsModal({
 
               <div className="field">
                 <label>{t("set.fontSize")}</label>
-                <div className="theme-choices" role="radiogroup" aria-label="Text size">
+                <div className="theme-choices" role="radiogroup" aria-label={t("set.fontSize")}>
                   {(["small", "medium", "large"] as FontSize[]).map((size) => (
                     <button
                       key={size}
@@ -555,13 +548,13 @@ export function SettingsModal({
                   <button className="btn primary" onClick={() => void install.install()}>
                     {t("settings.installBtn")}
                   </button>
-                  <p className="hint">Opens full screen, with its own icon, and works offline.</p>
+                  <p className="hint">{t("set.installHint")}</p>
                 </div>
               ) : (
                 <div className="field">
-                  <label>Install</label>
+                  <label>{t("settings.install")}</label>
                   <p className="hint">
-                    Open this page in Chrome or Safari and use "Add to Home Screen" to install it.
+                    {t("set.installManual")}
                   </p>
                 </div>
               )}
@@ -605,8 +598,7 @@ export function SettingsModal({
                   if (ceiling === undefined || settings.temperature <= ceiling) return null;
                   return (
                     <p className="field-warn">
-                      Above {ceiling} this model starts repeating itself and mixing languages.
-                      Lower it to {ceiling} or below if replies look garbled.
+                      {t("set.tempWarn", { n: ceiling })}
                     </p>
                   );
                 })()}
