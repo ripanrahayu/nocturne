@@ -26,6 +26,17 @@ These are inlined into the JavaScript bundle by Vite. That is expected: the
 publishable key is public by design and row-level security protects the data.
 Never put a provider API key (Anthropic/OpenAI) in a `VITE_` variable.
 
+### River proxy access (`/api/river`)
+
+| Key | Value |
+| --- | --- |
+| `RIVER_ALLOWED_EMAILS` | comma-separated emails allowed to spend the shared River balance |
+| `VITE_OWNER_EMAILS` | owner accounts of a private instance; also the River list when `RIVER_ALLOWED_EMAILS` is empty |
+
+The proxy is fail-closed: an account not on the list gets a 403 with a clear
+message, and with both variables empty nobody can use River. The list is read
+on every request; changing it in Vercel needs a redeploy to take effect.
+
 ## Two settings that had to be changed
 
 1. **Deployment protection off.** With SSO protection on, every request

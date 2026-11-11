@@ -48,6 +48,17 @@ const RATE_WINDOW_MS = 60 * 60 * 1000;
  */
 const hits = new Map();
 
+/** Emails allowed to spend the shared balance; read per request so a changed list applies at once. */
+export function allowedEmails() {
+  const list = (v) =>
+    String(v || "")
+      .split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean);
+  const explicit = list(process.env.RIVER_ALLOWED_EMAILS);
+  return explicit.length ? explicit : list(process.env.VITE_OWNER_EMAILS || process.env.OWNER_EMAILS);
+}
+
 function rateLimit(userId) {
   const now = Date.now();
   const entry = hits.get(userId);
@@ -306,21 +317,21 @@ export default async function handler(req, res) {
   if (!user) return json(res, 401, { error: "Your session expired. Sign in again." });
 
   /*
-   * While this is a test balance rather than a product, only the owner's
-   * account may spend it. Left unset the proxy would be open to anyone who
-   * can sign up, and the balance is real money.
+   * Only listed accounts may spend the shared balance, checked on every
+   * request. RIVER_ALLOWED_EMAILS is the list; if it is unset the owner list
+   * the app itself uses (VITE_OWNER_EMAILS) applies. With neither, the proxy
+   * refuses everyone: an unset variable used to leave it open to any account
+   * that could sign up, and the balance is real money.
    */
-  const allowList = (process.env.RIVER_ALLOWED_EMAILS || "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  if (allowList.length > 0) {
-    const email = String(user.email || "").toLowerCase();
-    if (!allowList.includes(email)) {
-      return json(res, 403, {
-        error: "The shared test balance is only open to its owner. Add your own API key in Settings to chat.",
-      });
-    }
+  const allowList = allowedEmails();
+  const email = String(user.email || "").trim().toLowerCase();
+  if (!email || !allowList.includes(email)) {
+    return json(res, 403, {
+      code: "not_allowed",
+      error: allowList.length
+        ? `Akun ${user.email || "ini"} tidak terdaftar untuk saldo River bersama. Pakai API key sendiri di Pengaturan → Penyedia, atau minta pemilik menambahkan email ini.`
+        : "Saldo River bersama belum dibuka untuk akun mana pun di server ini. Pakai API key sendiri di Pengaturan → Penyedia.",
+    });
   }
 
   const startedAt = Date.now();

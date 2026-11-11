@@ -15,6 +15,8 @@ process.env.VITE_SUPABASE_URL = "https://example.supabase.co";
 process.env.VITE_SUPABASE_ANON_KEY = "anon_test";
 process.env.SUPABASE_SERVICE_ROLE_KEY = "service_test";
 delete process.env.RIVER_ALLOWED_EMAILS;
+// Proxy access is allowlisted (fail-closed); these accounts are the owners.
+process.env.VITE_OWNER_EMAILS = "owner@test.com,e";
 
 const realFetch = globalThis.fetch;
 

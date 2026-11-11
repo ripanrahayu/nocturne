@@ -26,7 +26,7 @@ import {
 } from "./components/Icons";
 import { SavedModal } from "./components/SavedModal";
 import { markdownFilename, toMarkdown } from "./lib/exportmd";
-import { useConversations, uid } from "./lib/store";
+import { useConversations, uid, wipeLocalData } from "./lib/store";
 import { PROVIDERS, modelInfo, effortOptions, type EffortLevel } from "./lib/providers";
 import { fetchModels } from "./lib/models";
 import type { Attachment, Message, Settings } from "./lib/types";
@@ -38,6 +38,7 @@ import { isOwnerEmail, isPrivateInstance } from "./lib/env";
 import { getLang, SPEECH_TAG, t } from "./lib/i18n";
 import { extractCodeBlocks } from "./lib/markdown";
 import { conversationArtifacts } from "./lib/artifact";
+import { currentUserId } from "./lib/supabase";
 import {
   AUTO_CONTINUE_MAX,
   continuationPrompt,
@@ -143,7 +144,12 @@ export default function App() {
   const defaultModel = PROVIDERS.anthropic.models[0];
   const privateMode = isPrivateInstance();
   const lang = getLang();
-  const store = useConversations(defaultModel);
+  /*
+   * Whose data to show. Read from the saved session on every render: a sign-in
+   * or sign-out saves the session before useSync re-renders App, so the store
+   * swaps accounts in that same render instead of one frame late.
+   */
+  const store = useConversations(defaultModel, currentUserId());
   const narrow = useNarrow();
   const { conversation, settings, thread, saved: savedMessages } = store;
 
@@ -912,7 +918,7 @@ export default function App() {
   const wipe = () => {
     if (!confirm(t("app.confirmWipe")))
       return;
-    window.localStorage.removeItem("nocturne.store.v1");
+    wipeLocalData();
     location.reload();
   };
 

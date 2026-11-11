@@ -42,12 +42,24 @@ export function loadSession(): Session | null {
 }
 
 export function saveSession(s: Session | null): void {
+  cachedUserId = s?.user?.id || null;
   try {
     if (!s) window.localStorage.removeItem(SESSION_KEY);
     else window.localStorage.setItem(SESSION_KEY, JSON.stringify(s));
   } catch {
     /* storage full — session just won't survive a reload */
   }
+}
+
+/*
+ * The signed-in user's id, read on every App render to pick whose data to
+ * show. Cached so that is not a localStorage parse per streamed token; every
+ * session change goes through saveSession, which keeps it current.
+ */
+let cachedUserId: string | null | undefined;
+export function currentUserId(): string | null {
+  if (cachedUserId === undefined) cachedUserId = loadSession()?.user.id ?? null;
+  return cachedUserId;
 }
 
 export class SupabaseError extends Error {

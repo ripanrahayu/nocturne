@@ -3,6 +3,7 @@ import type { Plan } from "../lib/sync";
 import { FREE_LIMIT } from "../lib/sync";
 import { IconX } from "./Icons";
 import { t } from "../lib/i18n";
+import { SecretInput } from "./SecretInput";
 
 export interface AccountUI {
   configured: boolean;
@@ -164,9 +165,9 @@ export function AccountModal({
               </div>
               <div className="field">
                 <label>{t("acct.password")}</label>
-                <input
+                <SecretInput
                   className="input"
-                  type="password"
+                  
                   autoComplete={mode === "signin" ? "current-password" : "new-password"}
                   value={pass}
                   onChange={(e) => setPass(e.target.value)}

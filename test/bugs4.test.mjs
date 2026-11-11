@@ -139,7 +139,7 @@ ok(
 
 ok(
   "a pulled chat cannot resurrect a deleted one",
-  /loadDeleted\(\)/.test(storeSrc) && /!gone\.has\(c\.id\)/.test(storeSrc),
+  /loadDeleted\(s\.owner\)/.test(storeSrc) && /!gone\.has\(c\.id\)/.test(storeSrc),
 );
 
 ok(

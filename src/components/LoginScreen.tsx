@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { IconSpark } from "./Icons";
 import { t } from "../lib/i18n";
+import { SecretInput } from "./SecretInput";
 
 /**
  * The front door.
@@ -157,8 +158,8 @@ export function LoginScreen({
           </label>
           <label className="login-field">
             <span>{t("acct.password")}</span>
-            <input
-              type="password"
+            <SecretInput
+              
               autoComplete={mode === "signin" ? "current-password" : "new-password"}
               placeholder={mode === "signup" ? t("login.passNew") : t("login.passCurrent")}
               value={pass}
