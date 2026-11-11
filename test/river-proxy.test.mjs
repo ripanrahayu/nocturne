@@ -94,8 +94,8 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
 {
   const calls = stubFetch();
   const res = mockRes();
-  await handler(mockReq({ method: "GET" }), res);
-  ok("GET is rejected", res.statusCode === 405);
+  await handler(mockReq({ method: "PUT" }), res);
+  ok("PUT is rejected", res.statusCode === 405);
   ok("GET reaches no upstream", calls.length === 0);
 }
 

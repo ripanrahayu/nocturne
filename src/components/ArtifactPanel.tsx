@@ -14,6 +14,9 @@ interface Props {
   onDelete: (id: string) => void;
   /** Hidden rather than unmounted when closed; see the comment in App. */
   open?: boolean;
+  /** the chat's remembered GitHub project, preselected in the push dialog */
+  pushTarget?: { repo: string; branch: string } | null;
+  onPushTargetChange?: (target: { repo: string; branch: string }) => void;
 }
 
 /**
@@ -24,7 +27,7 @@ interface Props {
  * App leaves the reply that is still streaming out of `artifacts`, so a
  * half-written document never mounts and reloads on every token.
  */
-export function ArtifactPanel({ artifacts, onClose, onDelete, open = true }: Props) {
+export function ArtifactPanel({ artifacts, onClose, onDelete, open = true, pushTarget, onPushTargetChange }: Props) {
   const [selected, setSelected] = useState<string | null>(artifacts[0]?.id ?? null);
   /* Per artifact, so switching tabs does not drag one tab's view onto another. */
   const [modes, setModes] = useState<Record<string, "preview" | "code">>({});
@@ -181,7 +184,14 @@ export function ArtifactPanel({ artifacts, onClose, onDelete, open = true }: Pro
         )}
       </div>
       {pushing && (
-        <GitHubPushDialog title={pushing.title} html={previewDocument(pushing)} onClose={() => setPushing(null)} />
+        <GitHubPushDialog
+          title={pushing.title}
+          content={previewDocument(pushing)}
+          defaultPath="index.html"
+          defaultTarget={pushTarget}
+          onTargetChange={onPushTargetChange}
+          onClose={() => setPushing(null)}
+        />
       )}
     </aside>
   );
