@@ -1263,6 +1263,7 @@ export default function App() {
               </div>
             </div>
           ) : (
+            <PushProvider value={pushApi}>
             <div className="thread">
               {thread.map((m, i) => {
                 /*
@@ -1321,6 +1322,7 @@ export default function App() {
                 );
               })}
             </div>
+            </PushProvider>
           )}
         </div>
 
@@ -1343,6 +1345,7 @@ export default function App() {
           muteDictation={speakTick}
           onOpenLibrary={() => setLibraryOpen(true)}
           rateLeft={rateLeft}
+          footer={<GitHubProjectBar value={conversation?.github ?? null} onChange={setChatGithub} />}
         />
         </div>
 
@@ -1384,6 +1387,8 @@ export default function App() {
                 onClose={() => setScreen("dashboard")}
                 onDelete={deleteArtifact}
                 open
+                pushTarget={conversation?.github ?? null}
+                onPushTargetChange={setChatGithub}
               />
             )}
           </section>
