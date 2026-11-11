@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Conversation, PromptPreset } from "./types";
 import type { Store } from "./tree";
 import * as sb from "./supabase";
+import { saveGitHub, setOAuthIntent } from "./githubToken";
 import type { RemoteProfile, Session } from "./supabase";
 
 export type AuthStatus = "off" | "signed-out" | "signed-in";
@@ -116,6 +117,8 @@ export function useSync({
   }, []);
 
   const logout = useCallback(async () => {
+    // The repo-scoped GitHub token does not outlive the sign-in on this device.
+    if (session?.user.id) saveGitHub(session.user.id, null);
     await sb.signOut(session);
     setSession(null);
     setStatus(sb.isConfigured() ? "signed-out" : "off");
@@ -127,6 +130,7 @@ export function useSync({
   // Default false, not true: showing a button that cannot work is worse than
   // hiding one that could.
   const [googleAvailable, setGoogleAvailable] = useState(false);
+  const [githubAvailable, setGithubAvailable] = useState(false);
 
   /*
    * Whether the auth server accepts new accounts. Default true — the form is
@@ -144,14 +148,24 @@ export function useSync({
     void sb.signupEnabled().then((yes) => {
       if (live) setSignupAvailable(yes);
     });
+    void sb.githubEnabled().then((yes) => {
+      if (live) setGithubAvailable(yes);
+    });
     return () => {
       live = false;
     };
   }, []);
 
   const signInWithGoogle = useCallback(() => {
+    // Overwrites an abandoned GitHub connect, so Google's provider token is never kept.
+    setOAuthIntent("google");
     const url = sb.googleUrl(`${window.location.origin}/`);
     window.location.href = url;
+  }, []);
+
+  const signInWithGitHub = useCallback(() => {
+    setOAuthIntent("github-login");
+    window.location.href = sb.githubUrl(`${window.location.origin}/`);
   }, []);
 
   /* -------------------------- google return ------------------------- */
@@ -339,6 +353,8 @@ export function useSync({
     signIn,
     signUp,
     signInWithGoogle,
+    signInWithGitHub,
+    githubAvailable,
     googleAvailable,
     signupAvailable,
     logout,

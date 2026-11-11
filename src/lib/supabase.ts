@@ -12,6 +12,7 @@
  */
 
 import { supabaseConfig } from "./env";
+import { saveGitHub, setGitHubConnectError, takeOAuthIntent } from "./githubToken";
 
 export const SUPABASE_URL = supabaseConfig().url;
 export const SUPABASE_ANON_KEY = supabaseConfig().anonKey;
@@ -263,6 +264,47 @@ export function googleUrl(redirectTo: string): string {
   return `${SUPABASE_URL}/auth/v1/authorize?${params.toString()}`;
 }
 
+/** Whether Supabase has the GitHub provider configured. */
+export async function githubEnabled(): Promise<boolean> {
+  const settings = await authSettings();
+  return settings?.external?.github === true;
+}
+
+/**
+ * Sign in with GitHub. Only the identity scopes: signing in must not ask for
+ * repository access — that is a separate, explicit "Connect GitHub".
+ */
+export function githubUrl(redirectTo: string, scopes = "read:user user:email"): string {
+  const params = new URLSearchParams({ provider: "github", redirect_to: redirectTo, scopes });
+  return `${SUPABASE_URL}/auth/v1/authorize?${params.toString()}`;
+}
+
+/** The signed-in user's linked identities (email, google, github…). */
+export async function authIdentities(session: Session): Promise<{ provider: string }[]> {
+  const user = await request<{ identities?: { provider: string }[] }>("/auth/v1/user", {
+    token: session.access_token,
+  });
+  return Array.isArray(user?.identities) ? user.identities : [];
+}
+
+/**
+ * The provider URL that links a GitHub identity to the signed-in account.
+ * Needs "Allow manual linking" in Supabase Auth; the error says so if not.
+ */
+export async function githubLinkUrl(session: Session, redirectTo: string, scopes: string): Promise<string> {
+  const params = new URLSearchParams({
+    provider: "github",
+    redirect_to: redirectTo,
+    scopes,
+    skip_http_redirect: "true",
+  });
+  const body = await request<{ url?: string }>(`/auth/v1/user/identities/authorize?${params.toString()}`, {
+    token: session.access_token,
+  });
+  if (!body?.url) throw new SupabaseError("Supabase did not return a GitHub link URL.", 0);
+  return body.url;
+}
+
 /**
  * Reads the session Supabase hands back after an OAuth redirect. The tokens
  * arrive in the URL fragment (never the query string, so they are not sent to
@@ -284,7 +326,20 @@ export function consumeOAuthRedirect(): Session | { error: string } | null {
 
   window.history.replaceState(null, "", window.location.pathname + window.location.search);
 
-  if (err) return { error: err.replace(/\+/g, " ") };
+  /*
+   * Google and GitHub both hand back a `provider_token`; only a GitHub
+   * *connect* (which asked for repo access) is kept, and only for this user.
+   * A failed connect is reported in the GitHub panel instead of as a sign-in
+   * error, because the user is still signed in.
+   */
+  const intent = takeOAuthIntent();
+  if (err) {
+    if (intent === "github-connect") {
+      setGitHubConnectError(err.replace(/\+/g, " "));
+      return null;
+    }
+    return { error: err.replace(/\+/g, " ") };
+  }
   if (!access || !refreshToken) return { error: "Sign-in was cancelled." };
 
   // The user id lives in the JWT payload; decoding it avoids an extra request.
@@ -306,6 +361,15 @@ export function consumeOAuthRedirect(): Session | { error: string } | null {
     user: { id: userId, email },
   };
   saveSession(s);
+  const providerToken = p.get("provider_token");
+  if (intent === "github-connect") {
+    if (providerToken) {
+      saveGitHub(userId, { token: providerToken, login: null, connectedAt: Date.now() });
+      setGitHubConnectError(null);
+    } else {
+      setGitHubConnectError("GitHub did not return an access token. Try reconnecting.");
+    }
+  }
   return s;
 }
 
