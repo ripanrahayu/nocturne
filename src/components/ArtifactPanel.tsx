@@ -4,6 +4,8 @@ import { previewDocument, type Artifact } from "../lib/artifact";
 import { copyText, downloadFile } from "../lib/utils";
 import { tokenize } from "../lib/highlight";
 import { IconCheck, IconCopy, IconDownload, IconTrash, IconX } from "./Icons";
+import { GitHubMark } from "./GitHubConnect";
+import { GitHubPushDialog } from "./GitHubPushDialog";
 
 interface Props {
   /** previewable artifacts of the conversation, already de-duplicated */
@@ -27,6 +29,7 @@ export function ArtifactPanel({ artifacts, onClose, onDelete, open = true }: Pro
   /* Per artifact, so switching tabs does not drag one tab's view onto another. */
   const [modes, setModes] = useState<Record<string, "preview" | "code">>({});
   const [copied, setCopied] = useState(false);
+  const [pushing, setPushing] = useState<Artifact | null>(null);
 
   // A reply can finish and add tabs while the panel is open; keep a valid choice.
   useEffect(() => {
@@ -129,6 +132,14 @@ export function ArtifactPanel({ artifacts, onClose, onDelete, open = true }: Pro
         >
           <IconDownload size={14} />
         </button>
+        <button
+          className="icon-btn gh-push-btn"
+          title={t("gh.push")}
+          aria-label={t("gh.push")}
+          onClick={() => setPushing(active)}
+        >
+          <GitHubMark size={14} />
+        </button>
         <button className="icon-btn" title={t("art.delete")} onClick={() => onDelete(active.id)}>
           <IconTrash size={14} />
         </button>
@@ -169,6 +180,9 @@ export function ArtifactPanel({ artifacts, onClose, onDelete, open = true }: Pro
           </div>
         )}
       </div>
+      {pushing && (
+        <GitHubPushDialog title={pushing.title} html={previewDocument(pushing)} onClose={() => setPushing(null)} />
+      )}
     </aside>
   );
 }

@@ -8,7 +8,7 @@
  */
 import { boot } from "./harness.mjs";
 
-const t = await boot({ login: true });
+const t = await boot({ login: true, path: "/masuk" });
 const { ok } = t;
 await t.wait(700);
 const w = t.dom.window;
@@ -96,7 +96,7 @@ ok(
 
 /* ----------------------- a returning visitor skips it ------------------- */
 
-const t2 = await boot({ login: true });
+const t2 = await boot({ login: true, path: "/masuk" });
 await t2.wait(600);
 const w2 = t2.dom.window;
 ok("a fresh visit shows the login screen again", !!w2.document.querySelector(".login"));

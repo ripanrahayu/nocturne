@@ -95,7 +95,7 @@ ok("no react errors", t.errors.length === 0, t.errors.slice(0, 2).join(" | "));
 
 /* 6. Every secret field can be revealed and hidden again. */
 {
-  const L = await boot({ login: true, respond: streamReply(["ok"]), route: mock.route.bind(mock) });
+  const L = await boot({ login: true, path: "/masuk", respond: streamReply(["ok"]), route: mock.route.bind(mock) });
   const d = L.dom.window.document;
   const pwd = d.querySelector('.login-field input[type="password"]');
   const eye = pwd?.parentElement?.querySelector(".secret-toggle");

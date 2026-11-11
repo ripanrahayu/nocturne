@@ -7,7 +7,8 @@ import { PromptLibrary } from "./components/PromptLibrary";
 import { AccountModal } from "./components/AccountModal";
 import { UsagePanel } from "./components/UsagePanel";
 import { AboutModal } from "./components/AboutModal";
-import { LoginScreen } from "./components/LoginScreen";
+import { SignedOut } from "./components/SignedOut";
+import { useAuthRoute } from "./lib/authRoute";
 import {
   IconArtifact,
   IconChart,
@@ -216,6 +217,7 @@ export default function App() {
     }
   });
 
+  const authRoute = useAuthRoute();
   const syncApi = useSync({
     store: store.storeRaw,
     applyRemote: store.applyRemote,
@@ -1093,24 +1095,34 @@ export default function App() {
     if (artifactsOpen && artifacts.length === 0) setArtifactsOpen(false);
   }, [artifactsOpen, artifacts.length]);
 
+  useEffect(() => {
+    if (syncApi.session) authRoute.home();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncApi.session]);
+
   /*
    * Private build: no session, no app — and no "continue without an account"
    * door either, which is what let a stranger past the login screen.
    */
-  if (privateMode && !syncApi.session) {
+  const signedOutGate =
+    !syncApi.session && (privateMode || (syncApi.configured && !localMode));
+
+  if (signedOutGate) {
     return (
-      <LoginScreen
-        configured={syncApi.configured}
-        error={syncApi.error}
-        busy={false}
-        onSignIn={syncApi.signIn}
-        onSignUp={syncApi.signUp}
-        onGoogle={syncApi.signInWithGoogle}
-        googleReady={syncApi.googleAvailable}
-        signupReady={syncApi.signupAvailable}
-        privateMode
-        onLocal={() => {}}
-        onClearError={syncApi.clearError}
+      <SignedOut
+        route={authRoute.route}
+        navigate={authRoute.navigate}
+        syncApi={syncApi}
+        privateMode={privateMode}
+        onLocal={() => {
+          try {
+            window.localStorage.setItem("nocturne.localmode.v1", "1");
+          } catch {
+            /* private mode: the choice just will not persist */
+          }
+          authRoute.home();
+          setLocalMode(true);
+        }}
       />
     );
   }
@@ -1119,30 +1131,6 @@ export default function App() {
   // handed the owner's balance.
   if (privateMode && syncApi.session && !isOwnerEmail(syncApi.session.user.email)) {
     return <PrivateNotice />;
-  }
-
-  if (syncApi.configured && !syncApi.session && !localMode) {
-    return (
-      <LoginScreen
-        configured={syncApi.configured}
-        error={syncApi.error}
-        busy={false}
-        onSignIn={syncApi.signIn}
-        onSignUp={syncApi.signUp}
-        onGoogle={syncApi.signInWithGoogle}
-        googleReady={syncApi.googleAvailable}
-        signupReady={syncApi.signupAvailable}
-        onLocal={() => {
-          try {
-            window.localStorage.setItem("nocturne.localmode.v1", "1");
-          } catch {
-            /* private mode: the choice just will not persist */
-          }
-          setLocalMode(true);
-        }}
-        onClearError={syncApi.clearError}
-      />
-    );
   }
 
   return (

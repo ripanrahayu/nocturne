@@ -7,9 +7,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 let bootCount = 0;
 const BUILD_DIR = fileURLToPath(new URL("../.test-build", import.meta.url));
 
-export async function boot({ respond, storage, route, hash, login, session, narrow, lang } = {}) {
+export async function boot({ respond, storage, route, hash, login, session, narrow, lang, path: startPath = "/" } = {}) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
-    url: "http://localhost:5173/" + (hash ? "#" + hash : ""),
+    url: "http://localhost:5173" + startPath + (hash ? "#" + hash : ""),
     pretendToBeVisual: true,
   });
 
