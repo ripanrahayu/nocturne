@@ -16,6 +16,8 @@ const ok = (name, cond, extra = "") => checks.push({ name, pass: !!cond, extra }
 process.env.RIVER_API_KEY = "rv_test_key";
 process.env.VITE_SUPABASE_URL = "https://example.supabase.co";
 process.env.VITE_SUPABASE_ANON_KEY = "anon_test";
+// The proxy refuses everyone without a list; the app's owner list is the fallback.
+process.env.VITE_OWNER_EMAILS = "kovak@example.com";
 
 /** Minimal stand-in for a Vercel request/response pair. */
 function mockReq({ method = "POST", auth, body }) {
@@ -63,7 +65,7 @@ function mockRes() {
 const realFetch = globalThis.fetch;
 
 /** Route fetch calls: Supabase user lookup, then River. */
-function stubFetch({ user = { id: "user-1" }, riverOk = true, riverBody = "data: [DONE]\n\n" } = {}) {
+function stubFetch({ user = { id: "user-1", email: "kovak@example.com" }, riverOk = true, riverBody = "data: [DONE]\n\n" } = {}) {
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
     calls.push({ url: String(url), init });
@@ -211,6 +213,49 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
   await handler(mockReq({ auth: "Bearer good", body: goodBody }), res3);
   ok("matching is case-insensitive", res3.statusCode === 200, String(res3.statusCode));
   ok("and it did reach River", calls3.some((c) => c.url.includes("river")));
+  delete process.env.RIVER_ALLOWED_EMAILS;
+}
+
+/* --------------------- allowlist is fail-closed ------------------------- */
+{
+  // Explicit list wins over the owner list: a listed owner not in it is refused.
+  process.env.RIVER_ALLOWED_EMAILS = "only@example.com";
+  const c1 = stubFetch({ user: { id: "u", email: "kovak@example.com" } });
+  const r1 = mockRes();
+  await handler(mockReq({ auth: "Bearer good", body: goodBody }), r1);
+  ok("the explicit list is what counts", r1.statusCode === 403, String(r1.statusCode));
+  const b1 = r1.json ?? {};
+  ok("the refusal is marked for the client", b1.code === "not_allowed");
+  ok("the refusal names the account and the way out", /kovak@example\.com/.test(b1.error) && /API key sendiri/.test(b1.error), b1.error);
+  ok("a refused account spends nothing", !c1.some((c) => c.url.includes("river")));
+  delete process.env.RIVER_ALLOWED_EMAILS;
+
+  // With no list at all, nobody gets the balance.
+  const saved = process.env.VITE_OWNER_EMAILS;
+  delete process.env.VITE_OWNER_EMAILS;
+  const c2 = stubFetch({ user: { id: "u", email: "anyone@example.com" } });
+  const r2 = mockRes();
+  await handler(mockReq({ auth: "Bearer good", body: goodBody }), r2);
+  ok("an unset allowlist refuses everyone", r2.statusCode === 403, String(r2.statusCode));
+  ok("and spends nothing", !c2.some((c) => c.url.includes("river")));
+  process.env.VITE_OWNER_EMAILS = saved;
+
+  // An account with no email cannot match any list.
+  const c3 = stubFetch({ user: { id: "u" } });
+  const r3 = mockRes();
+  await handler(mockReq({ auth: "Bearer good", body: goodBody }), r3);
+  ok("an account without email is refused", r3.statusCode === 403, String(r3.statusCode));
+
+  // Every request is checked: the same token is refused once removed.
+  process.env.RIVER_ALLOWED_EMAILS = "kovak@example.com";
+  const r4 = mockRes();
+  stubFetch();
+  await handler(mockReq({ auth: "Bearer good", body: goodBody }), r4);
+  process.env.RIVER_ALLOWED_EMAILS = "someone-else@example.com";
+  const r5 = mockRes();
+  stubFetch();
+  await handler(mockReq({ auth: "Bearer good", body: goodBody }), r5);
+  ok("the list is read on every request", r4.statusCode === 200 && r5.statusCode === 403, `${r4.statusCode} then ${r5.statusCode}`);
   delete process.env.RIVER_ALLOWED_EMAILS;
 }
 

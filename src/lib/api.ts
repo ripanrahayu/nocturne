@@ -150,12 +150,19 @@ async function readError(res: Response): Promise<string> {
   // A provider's own wording is usually the most specific thing available, so
   // it wins when there is any.
   let detail = "";
+  let code = "";
   try {
     const json = JSON.parse(body);
-    detail = String(json?.error?.message ?? json?.message ?? "").trim();
+    detail = String(json?.error?.message ?? json?.error ?? json?.message ?? "").trim();
+    if (typeof json?.error === "object" && !json?.error?.message) detail = "";
+    code = String(json?.code ?? "");
   } catch {
     detail = body.trim().slice(0, 300);
   }
+
+  // The River proxy's own refusal already says what to do; a generic
+  // "the key may be missing a permission" after it only confuses.
+  if (code === "not_allowed" && detail) return detail;
 
   const explanation = explainStatus(res.status, res.statusText);
   // Some servers answer with the status and nothing else; do not print "405" as

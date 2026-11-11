@@ -128,5 +128,29 @@ ok("no react errors", t.errors.length === 0, t.errors.slice(0, 2).join(" | "));
   ok("the account modal password has the eye too", /<SecretInput/.test(accountSrc) && !/type="password"/.test(accountSrc));
 }
 
+/* 7. A River refusal reads as one clear sentence, not a provider error. */
+{
+  const R = await boot({
+    session: { access_token: "tok", refresh_token: "r", expires_at: Date.now() + 3_600_000, user: { id: "x1", email: "stranger@test.dev" } },
+    respond: streamReply(["ok"]),
+    route: async (href) => {
+      if (href.includes("/api/river")) {
+        return new Response(
+          JSON.stringify({ code: "not_allowed", error: "Akun stranger@test.dev tidak terdaftar untuk saldo River bersama. Pakai API key sendiri di Pengaturan → Penyedia." }),
+          { status: 403, headers: { "content-type": "application/json" } },
+        );
+      }
+      return mock.route(href, ...[]);
+    },
+    storage: { conversations: [], presets: [], currentId: null, settings: { providerId: "river", keys: {} } },
+  });
+  R.type("halo");
+  R.click(R.dom.window.document.querySelector(".composer .send-btn"));
+  await R.wait(800);
+  const err = R.dom.window.document.querySelector(".error-box")?.textContent ?? "";
+  ok("a refused River account sees why", /tidak terdaftar untuk saldo River/.test(err), err);
+  ok("without the misleading provider-permission text", !/missing a permission|refused this request/.test(err), err);
+}
+
 console.log(`\nakun: ${pass}/${pass + fail.length} passed`);
 process.exit(fail.length ? 1 : 0);
