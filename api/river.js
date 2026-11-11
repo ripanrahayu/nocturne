@@ -281,7 +281,7 @@ export default async function handler(req, res) {
     res.setHeader("access-control-allow-origin", origin);
     res.setHeader("vary", "origin");
   }
-  res.setHeader("access-control-allow-methods", "POST, OPTIONS");
+  res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
   res.setHeader("access-control-allow-headers", "authorization, content-type");
   res.setHeader("access-control-max-age", "86400");
 
@@ -291,9 +291,26 @@ export default async function handler(req, res) {
     return;
   }
 
+  /*
+   * Access probe for the UI: same auth and allowlist as POST, answers
+   * { allowed } and never reaches River, the rate limiter or usage logging.
+   */
+  if (req.method === "GET") {
+    const url = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
+    const anon = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
+    if (!url || !anon) return json(res, 503, { error: "This server is missing its Supabase configuration." });
+    const header = req.headers.authorization || "";
+    const bearer = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+    if (!bearer) return json(res, 401, { error: "Sign in first." });
+    const who = await verifyUser(bearer, url, anon);
+    if (!who) return json(res, 401, { error: "Your session expired. Sign in again." });
+    const mail = String(who.email || "").trim().toLowerCase();
+    return json(res, 200, { allowed: !!mail && allowedEmails().includes(mail) });
+  }
+
   if (req.method !== "POST") {
-    res.setHeader("allow", "POST, OPTIONS");
-    return json(res, 405, { error: "Use POST" });
+    res.setHeader("allow", "GET, POST, OPTIONS");
+    return json(res, 405, { error: "Use GET or POST" });
   }
 
   const riverKey = process.env.RIVER_API_KEY;
@@ -329,8 +346,8 @@ export default async function handler(req, res) {
     return json(res, 403, {
       code: "not_allowed",
       error: allowList.length
-        ? `Akun ${user.email || "ini"} tidak terdaftar untuk saldo River bersama. Pakai API key sendiri di Pengaturan → Penyedia, atau minta pemilik menambahkan email ini.`
-        : "Saldo River bersama belum dibuka untuk akun mana pun di server ini. Pakai API key sendiri di Pengaturan → Penyedia.",
+        ? `The shared River balance is owner only. Your account (${user.email || "unknown"}) is not on the list — add your own API key in Settings → Provider.`
+        : "The shared River balance is not open to any account on this server. Add your own API key in Settings → Provider.",
     });
   }
 

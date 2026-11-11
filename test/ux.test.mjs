@@ -172,7 +172,7 @@ const levels = (effortOptions(riverModel) ?? []).map((o) => o.label);
   const levelBtn = [...doc.querySelectorAll(".effort-choice")].find((b) => /Thorough/.test(b.textContent));
   if (levelBtn) levelBtn.click();
   await t.wait(2600);
-  const after = JSON.parse(w.localStorage.getItem(storeKey(w)) || "{}");
+  const after = { settings: JSON.parse(w.localStorage.getItem(storeKey(w).replace("store", "settings")) || "{}") };
   ok(
     "the chosen level is stored per model",
     after.settings?.effort?.["deepseek-ai/DeepSeek-V4.1-Flash"] === "high",
