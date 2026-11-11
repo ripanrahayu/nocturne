@@ -199,11 +199,12 @@ const decodePut = (calls) => {
     if (href === "https://api.github.com/user") return json({ login: "octo" });
     if (href.startsWith("https://api.github.com/user/repos?"))
       return json([{ full_name: "octo/site", name: "site", html_url: "https://github.com/octo/site", private: true, default_branch: "main", permissions: { push: true } }]);
+    if (href.endsWith("/repos/octo/site/branches?per_page=100")) return json([{ name: "main" }, { name: "dev" }]);
     if (href.includes("/contents/index.html") && (init?.method ?? "GET") === "GET") return json({ sha: "abc123" });
     if (href.includes("/contents/index.html") && init?.method === "PUT") return json({ content: {}, commit: {} });
     return null;
   });
-  const radio = [...d.querySelectorAll(".gh-target input")][1];
+  const radio = [...d.querySelectorAll(".gh-target")].find((l) => /Existing/.test(l.textContent)).querySelector("input");
   t.click(radio);
   await t.wait(200);
   ok("existing repositories are listed", d.querySelector("#gh-repo option")?.value === "octo/site");

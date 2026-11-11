@@ -94,8 +94,8 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
 {
   const calls = stubFetch();
   const res = mockRes();
-  await handler(mockReq({ method: "GET" }), res);
-  ok("GET is rejected", res.statusCode === 405);
+  await handler(mockReq({ method: "PUT" }), res);
+  ok("PUT is rejected", res.statusCode === 405);
   ok("GET reaches no upstream", calls.length === 0);
 }
 
@@ -108,7 +108,7 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
   req.headers.origin = "https://nocturne-liard.vercel.app";
   await handler(req, res);
   ok("preflight is answered", res.statusCode === 204, String(res.statusCode));
-  ok("preflight allows POST", res.headers["access-control-allow-methods"] === "POST, OPTIONS");
+  ok("preflight allows POST", res.headers["access-control-allow-methods"] === "GET, POST, OPTIONS");
   ok("preflight allows authorization", /authorization/i.test(res.headers["access-control-allow-headers"]));
   ok("preflight echoes the origin", res.headers["access-control-allow-origin"] === "https://nocturne-liard.vercel.app");
   ok("preflight spends nothing", calls.length === 0);
@@ -119,7 +119,7 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
   const res = mockRes();
   await handler(mockReq({ body: goodBody }), res);
   ok("anonymous request is refused", res.statusCode === 401);
-  ok("real responses carry CORS too", res.headers["access-control-allow-methods"] === "POST, OPTIONS");
+  ok("real responses carry CORS too", res.headers["access-control-allow-methods"] === "GET, POST, OPTIONS");
   ok("refusal tells the user to sign in", /sign in/i.test(res.json?.error ?? ""));
   ok("anonymous request spends nothing", calls.length === 0);
 }
@@ -226,7 +226,7 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
   ok("the explicit list is what counts", r1.statusCode === 403, String(r1.statusCode));
   const b1 = r1.json ?? {};
   ok("the refusal is marked for the client", b1.code === "not_allowed");
-  ok("the refusal names the account and the way out", /kovak@example\.com/.test(b1.error) && /API key sendiri/.test(b1.error), b1.error);
+  ok("the refusal names the account and the way out", /kovak@example\.com/.test(b1.error) && /own API key/.test(b1.error), b1.error);
   ok("a refused account spends nothing", !c1.some((c) => c.url.includes("river")));
   delete process.env.RIVER_ALLOWED_EMAILS;
 

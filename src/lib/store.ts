@@ -150,7 +150,7 @@ function claimLegacy(owner: string): any {
   window.localStorage.setItem(storeKeyFor(owner), JSON.stringify({ ...legacy, owner }));
   window.localStorage.setItem(
     STORE_KEY,
-    JSON.stringify({ conversations: [], presets: [], currentId: null, saved: [], settings: legacy.settings }),
+    JSON.stringify({ conversations: [], presets: [], currentId: null, saved: [] }),
   );
   const tomb = readJson(DELETED_KEY);
   if (Array.isArray(tomb) && tomb.length) {
@@ -160,26 +160,59 @@ function claimLegacy(owner: string): any {
   return legacy;
 }
 
+/** Settings (provider, API keys, prefs) belong to one account, like chats. */
+export function settingsKeyFor(owner: string | null | undefined): string {
+  return owner ? `${SETTINGS_KEY}.u.${owner}` : SETTINGS_KEY;
+}
+
+/** True until the account has picked a provider itself (or inherited a choice). */
+export function needsProviderSetup(settings: Settings | null | undefined): boolean {
+  return !settings || (settings as any).providerChosen !== true;
+}
+
+/**
+ * An account's settings: its own key; else the old device-wide key if this
+ * account claimed it (moved, and the device key removed so no other account can
+ * inherit it); else fresh defaults. Another account's blob is never read.
+ */
+function loadSettings(owner: string | null, parsed: any): { settings: Settings; existing: boolean } {
+  const ls = window.localStorage;
+  if (!owner) {
+    const own = readJson(SETTINGS_KEY) ?? readJson(STORE_KEY)?.settings;
+    return { settings: { ...DEFAULT_SETTINGS, ...(own ?? {}) } as Settings, existing: !!own };
+  }
+  const mine = readJson(settingsKeyFor(owner));
+  if (mine) return { settings: { ...DEFAULT_SETTINGS, ...mine } as Settings, existing: true };
+  if (!ls.getItem(CLAIMED_KEY)) ls.setItem(CLAIMED_KEY, owner);
+  if (ls.getItem(CLAIMED_KEY) === owner) {
+    const old = readJson(SETTINGS_KEY) ?? parsed?.settings;
+    if (old) {
+      /* Untouched defaults are not a choice: a fresh first account still sets up. */
+      const used = old.providerChosen === true || (old.providerId && old.providerId !== DEFAULT_SETTINGS.providerId) || Object.values(old.keys ?? {}).some(Boolean);
+      const settings = { ...DEFAULT_SETTINGS, ...old, providerChosen: !!used } as Settings;
+      ls.setItem(settingsKeyFor(owner), JSON.stringify(settings));
+      ls.removeItem(SETTINGS_KEY);
+      return { settings, existing: true };
+    }
+  }
+  return { settings: { ...DEFAULT_SETTINGS }, existing: false };
+}
+
 function load(owner: string | null): Store {
   try {
     let parsed = readJson(storeKeyFor(owner));
     if (!parsed && owner) parsed = claimLegacy(owner);
-    const settings: Settings = {
-      ...DEFAULT_SETTINGS,
-      ...(readJson(SETTINGS_KEY) ?? parsed?.settings ?? readJson(STORE_KEY)?.settings ?? {}),
-    };
+    const { settings, existing } = loadSettings(owner, parsed);
     /*
      * The old default was 4096, a quarter of what the proxy allows. Replies
      * stopped mid-code-block for everyone who never opened Settings, so a
      * saved 4096 (or lower) is lifted once. A value chosen afterwards sticks.
      */
     if (!window.localStorage.getItem(MAX_TOKENS_MIGRATED)) {
-      if (settings.maxTokens <= 4096) {
+      if (existing && settings.maxTokens <= 4096) {
         settings.maxTokens = DEFAULT_SETTINGS.maxTokens;
-        // Written back at once: load() can run twice (StrictMode), and the
-        // second run must see the lifted value, not the flag alone.
-        window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-        if (parsed) window.localStorage.setItem(storeKeyFor(owner), JSON.stringify({ ...parsed, settings }));
+        // Written back at once: load() can run twice (StrictMode).
+        window.localStorage.setItem(settingsKeyFor(owner), JSON.stringify(settings));
       }
       window.localStorage.setItem(MAX_TOKENS_MIGRATED, "1");
     }
@@ -197,21 +230,30 @@ function load(owner: string | null): Store {
   } catch {
     // corrupted or unreadable — start fresh
   }
-  return { conversations: [], presets: [], currentId: null, settings: DEFAULT_SETTINGS, saved: [], owner };
+  return { conversations: [], presets: [], currentId: null, settings: { ...DEFAULT_SETTINGS }, saved: [], owner };
 }
 
 function persist(store: Store): void {
   const owner = store.owner ?? null;
   try {
-    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(store.settings));
+    /*
+     * The signed-out scope must not mint a device-wide settings record: the
+     * first account to sign in would claim those defaults as its own choice.
+     */
+    if (owner || window.localStorage.getItem(SETTINGS_KEY) !== null) {
+      window.localStorage.setItem(settingsKeyFor(owner), JSON.stringify(store.settings));
+    }
   } catch {
     /* quota — the store write below reports nothing either */
   }
+  // API keys live only in the per-account settings key, never in the chat blob.
+  const { settings: _omit, ...scoped } = store;
+  const rest = owner ? scoped : store;
   try {
-    window.localStorage.setItem(storeKeyFor(owner), JSON.stringify(store));
+    window.localStorage.setItem(storeKeyFor(owner), JSON.stringify(rest));
   } catch {
     try {
-      const trimmed: Store = { ...store, conversations: store.conversations.slice(0, 20) };
+      const trimmed = { ...rest, conversations: store.conversations.slice(0, 20) };
       window.localStorage.setItem(storeKeyFor(owner), JSON.stringify(trimmed));
     } catch {
       /* out of quota — nothing sensible left to do */
@@ -489,7 +531,14 @@ export function useConversations(defaultModel: string, owner: string | null = nu
   }, []);
 
   const setSettings = useCallback((patch: Partial<Settings>) => {
-    setStore((s) => ({ ...s, settings: { ...s.settings, ...patch } }));
+    setStore((s) => ({
+      ...s,
+      settings: {
+        ...s.settings,
+        ...patch,
+        ...("providerId" in patch ? { providerChosen: true } : {}),
+      } as Settings,
+    }));
   }, []);
 
   /* ------------------------------- presets ------------------------------- */
