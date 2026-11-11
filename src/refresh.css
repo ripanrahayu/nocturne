@@ -710,22 +710,6 @@ body {
   color: var(--ember);
 }
 
-/* The local-first escape hatch: present, but clearly secondary. */
-.login-local {
-  display: block;
-  width: 100%;
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--ink-400);
-  text-align: center;
-  transition: color 0.14s;
-}
-.login-local:hover {
-  color: var(--ink-200);
-}
 
 .login-foot {
   position: relative;

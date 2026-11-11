@@ -209,13 +209,6 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [localMode, setLocalMode] = useState(() => {
-    try {
-      return window.localStorage.getItem("nocturne.localmode.v1") === "1";
-    } catch {
-      return false;
-    }
-  });
 
   const authRoute = useAuthRoute();
   const syncApi = useSync({
@@ -1101,28 +1094,16 @@ export default function App() {
   }, [syncApi.session]);
 
   /*
-   * Private build: no session, no app — and no "continue without an account"
-   * door either, which is what let a stranger past the login screen.
+   * No session, no app. There is no "continue without an account" door any
+   * more: every chat belongs to a signed-in account.
    */
-  const signedOutGate =
-    !syncApi.session && (privateMode || (syncApi.configured && !localMode));
-
-  if (signedOutGate) {
+  if (!syncApi.session) {
     return (
       <SignedOut
         route={authRoute.route}
         navigate={authRoute.navigate}
         syncApi={syncApi}
         privateMode={privateMode}
-        onLocal={() => {
-          try {
-            window.localStorage.setItem("nocturne.localmode.v1", "1");
-          } catch {
-            /* private mode: the choice just will not persist */
-          }
-          authRoute.home();
-          setLocalMode(true);
-        }}
       />
     );
   }

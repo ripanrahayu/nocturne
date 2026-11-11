@@ -5,13 +5,13 @@
  * the models a server offers, and the conversation kept claiming the previous
  * provider's model.
  */
-import { boot, streamReply } from "./harness.mjs";
+import { boot, streamReply, storeKeyOf } from "./harness.mjs";
 
 const t = await boot({ respond: streamReply(["ok"]) });
 const { ok } = t;
 await t.wait(1000);
 const w = t.dom.window;
-const store = () => JSON.parse(w.localStorage.getItem("nocturne.store.v1") || "{}");
+const store = () => JSON.parse(w.localStorage.getItem(storeKeyOf(w)) || "{}");
 
 t.click([...w.document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Settings"));
 await t.wait(400);

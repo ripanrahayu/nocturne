@@ -8,12 +8,15 @@ interface Props {
   navigate: (to: AuthRoute) => void;
   syncApi: ReturnType<typeof useSync>;
   privateMode: boolean;
-  onLocal: () => void;
 }
 
 /** Everything a signed-out visitor can see: landing, sign in, sign up. */
-export function SignedOut({ route, navigate, syncApi, privateMode, onLocal }: Props) {
-  if (syncApi.configured && route === "/") return <Landing onNavigate={navigate} />;
+export function SignedOut({ route, navigate, syncApi, privateMode }: Props) {
+  /*
+   * A cancelled or failed Google/GitHub sign-in comes back to "/" with an
+   * error. The landing page has nowhere to show it, so the sign-in card does.
+   */
+  if (syncApi.configured && route === "/" && !syncApi.error) return <Landing onNavigate={navigate} />;
 
   return (
     <LoginScreen
@@ -30,7 +33,6 @@ export function SignedOut({ route, navigate, syncApi, privateMode, onLocal }: Pr
       privateMode={privateMode}
       mode={route === "/daftar" ? "signup" : "signin"}
       onNavigate={navigate}
-      onLocal={onLocal}
       onClearError={syncApi.clearError}
     />
   );

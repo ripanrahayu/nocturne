@@ -27,6 +27,8 @@ for (let i = 1; i <= 4; i++) mock.seedConversation(ownerId, conv(`own-${i}`, `Ch
 mock.seedConversation(testerId, conv("tst-1", "Chat tester"));
 
 const t = await boot({
+  login: true,
+  path: "/masuk",
   respond: streamReply(["ok"]),
   route: mock.route.bind(mock),
   storage: { conversations: [], presets: [], currentId: null, settings: { keys: { anthropic: "sk-device" } } },
@@ -37,15 +39,7 @@ const titles = () => [...doc.querySelectorAll(".conv-title")].map((e) => e.textC
 const btn = (sel, text) => [...doc.querySelectorAll(sel)].find((b) => b.textContent?.trim() === text);
 
 async function signIn(email, password) {
-  t.click(doc.querySelector(".account-btn"));
-  await t.wait(200);
-  t.setInput(doc.querySelector('.modal input[type="email"]'), email);
-  t.setInput(doc.querySelector('.modal input[type="password"]'), password);
-  await t.wait(60);
-  t.click(btn(".modal .btn", "Sign in"));
-  await t.wait(1200);
-  doc.querySelector(".modal-backdrop")?.dispatchEvent(new t.dom.window.MouseEvent("click", { bubbles: true }));
-  await t.wait(100);
+  await t.signIn(email, password, 1200);
 }
 async function signOut() {
   t.click(doc.querySelector(".account-btn"));

@@ -27,7 +27,6 @@ interface Props {
    * hidden and /daftar explains that sign-ups are closed.
    */
   signupReady?: boolean;
-  onLocal: () => void;
   onClearError: () => void;
   /** Private build: no account-free way in. The owner gate lives in App. */
   privateMode?: boolean;
@@ -59,7 +58,6 @@ export function LoginScreen({
   googleReady = false,
   githubReady = false,
   signupReady = true,
-  onLocal,
   privateMode,
   onClearError,
   mode = "signin",
@@ -118,15 +116,14 @@ export function LoginScreen({
   }
 
   if (!configured) {
+    // Without an account server nobody can sign in, and there is no way in
+    // without an account; say so rather than show a form that cannot work.
     return (
       <div className="login">
         <div className="login-card">
           <Brand />
           <h1 className="login-title">{t("login.noAccount")}</h1>
           <p className="login-sub">{t("login.noSyncBody")}</p>
-          <button className="login-submit" onClick={onLocal}>
-            {t("login.start")}
-          </button>
         </div>
       </div>
     );
@@ -232,12 +229,6 @@ export function LoginScreen({
               {signup ? t("app.signIn") : t("acct.createOne")}
             </button>
           </p>
-        )}
-
-        {!privateMode && (
-          <button className="login-local" onClick={onLocal}>
-            {t("login.local")}
-          </button>
         )}
       </div>
 
