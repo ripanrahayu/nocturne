@@ -19,6 +19,9 @@
  */
 
 import { landingEn, landingId } from "./i18n-landing";
+import { securityEn, securityId } from "./i18n-security";
+import { githubEn, githubId } from "./i18n-github";
+import { shellEn, shellId } from "./i18n-shell";
 
 export type Lang = "en" | "id";
 
@@ -1100,7 +1103,10 @@ const id: Dict = {
   "about.dialogLabel": "Tentang Nocturne",
 };
 
-const DICTS: Record<Lang, Dict> = { en: { ...en, ...landingEn }, id: { ...id, ...landingId } };
+const DICTS: Record<Lang, Dict> = {
+  en: { ...en, ...landingEn, ...securityEn, ...githubEn, ...shellEn },
+  id: { ...id, ...landingId, ...securityId, ...githubId, ...shellId },
+};
 
 /** Language for a model to speak, and the BCP-47 tag dictation expects. */
 export const LANG_LABEL: Record<Lang, string> = { en: "English", id: "Indonesia" };
