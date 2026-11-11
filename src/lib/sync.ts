@@ -42,7 +42,11 @@ export function useSync({
   forgetDeleted,
 }: {
   store: Store;
-  applyRemote: (merged: Store["conversations"], presets: PromptPreset[] | null) => void;
+  applyRemote: (
+    merged: Store["conversations"],
+    presets: PromptPreset[] | null,
+    owner?: string | null,
+  ) => void;
   /** ids deleted here but maybe not yet on the server */
   deleted: string[];
   /** called once the server confirms they are gone */
@@ -175,6 +179,17 @@ export function useSync({
         /* fall through to the profile lookup */
       }
     }
+    // Without an id token, the access token (also a JWT) carries the user id.
+    if (!userId) {
+      try {
+        const claims = JSON.parse(atob(access.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+        userId = claims.sub ?? "";
+        email = email ?? claims.email ?? null;
+      } catch {
+        /* an unreadable token leaves the session without an owner */
+      }
+    }
+    if (!userId) return;
     const s: Session = {
       access_token: access,
       refresh_token: refreshTok,
@@ -201,6 +216,15 @@ export function useSync({
         const s = await withSession();
         if (!s) {
           setSync("offline");
+          return;
+        }
+        /*
+         * Never sync a store that belongs to someone else. Before per-account
+         * storage, signing in as a second account pushed every chat on the
+         * device into it.
+         */
+        if ((storeRef.current.owner ?? null) !== s.user.id) {
+          setSync("idle");
           return;
         }
 
@@ -246,7 +270,7 @@ export function useSync({
               if (restored && restored.id && restored.messages) byId.set(doc.conversation_id, restored);
             }
           }
-          applyRemote([...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt), remotePresets);
+          applyRemote([...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt), remotePresets, s.user.id);
         }
 
         // Free tier caps how many chats live in the cloud. Nothing is deleted
@@ -302,7 +326,7 @@ export function useSync({
       window.removeEventListener("online", onOnline);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session]);
+  }, [session, store.owner]);
 
   return {
     configured: sb.isConfigured(),

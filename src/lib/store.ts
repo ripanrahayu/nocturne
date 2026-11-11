@@ -94,85 +94,175 @@ function repairTitles(conversations: Conversation[]): Conversation[] {
  */
 const DELETED_KEY = "nocturne.deleted.v1";
 
-function loadDeleted(): string[] {
+/*
+ * Per-account storage.
+ *
+ * Everything used to live under one key, so signing out and in as someone else
+ * showed the first account's chats — and the next sync pushed them into the
+ * second account. Now each user id has its own key; the plain key is the
+ * signed-out/local scope. Settings (keys, theme, limits) stay device-wide in
+ * their own key: they belong to the device, not to a chat history.
+ */
+const SETTINGS_KEY = "nocturne.settings.v1";
+/** Set once the pre-isolation data has been handed to an account. */
+const CLAIMED_KEY = "nocturne.store.claimed.v1";
+
+export function storeKeyFor(owner: string | null | undefined): string {
+  return owner ? `${STORE_KEY}.u.${owner}` : STORE_KEY;
+}
+
+function deletedKeyFor(owner: string | null | undefined): string {
+  return owner ? `${DELETED_KEY}.u.${owner}` : DELETED_KEY;
+}
+
+function readJson(key: string): any {
   try {
-    const raw = window.localStorage.getItem(DELETED_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+    const raw = window.localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
-function saveDeleted(ids: string[]): void {
+function loadDeleted(owner: string | null | undefined): string[] {
+  const parsed = readJson(deletedKeyFor(owner));
+  return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
+}
+
+function saveDeleted(owner: string | null | undefined, ids: string[]): void {
   try {
-    window.localStorage.setItem(DELETED_KEY, JSON.stringify(ids.slice(-500)));
+    window.localStorage.setItem(deletedKeyFor(owner), JSON.stringify(ids.slice(-500)));
   } catch {
     /* private mode: the tombstone just will not survive a reload */
   }
 }
 
-function load(): Store {
+/**
+ * Data saved before isolation has no owner. The first account to sign in on
+ * this device after the update takes it (the device's usual user), once; the
+ * local scope keeps only the settings, so no later account can inherit it.
+ */
+function claimLegacy(owner: string): any {
+  if (window.localStorage.getItem(CLAIMED_KEY)) return null;
+  window.localStorage.setItem(CLAIMED_KEY, owner);
+  const legacy = readJson(STORE_KEY);
+  if (!legacy) return null;
+  window.localStorage.setItem(storeKeyFor(owner), JSON.stringify({ ...legacy, owner }));
+  window.localStorage.setItem(
+    STORE_KEY,
+    JSON.stringify({ conversations: [], presets: [], currentId: null, saved: [], settings: legacy.settings }),
+  );
+  const tomb = readJson(DELETED_KEY);
+  if (Array.isArray(tomb) && tomb.length) {
+    window.localStorage.setItem(deletedKeyFor(owner), JSON.stringify(tomb));
+    window.localStorage.removeItem(DELETED_KEY);
+  }
+  return legacy;
+}
+
+function load(owner: string | null): Store {
   try {
-    const raw = window.localStorage.getItem(STORE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      const settings: Settings = { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) };
-      /*
-       * The old default was 4096, a quarter of what the proxy allows. Replies
-       * stopped mid-code-block for everyone who never opened Settings, so a
-       * saved 4096 (or lower) is lifted once. A value chosen afterwards sticks.
-       */
-      if (!window.localStorage.getItem(MAX_TOKENS_MIGRATED)) {
-        if (settings.maxTokens <= 4096) {
-          settings.maxTokens = DEFAULT_SETTINGS.maxTokens;
-          // Written back at once: load() can run twice (StrictMode), and the
-          // second run must see the lifted value, not the flag alone.
-          window.localStorage.setItem(STORE_KEY, JSON.stringify({ ...parsed, settings }));
-        }
-        window.localStorage.setItem(MAX_TOKENS_MIGRATED, "1");
+    let parsed = readJson(storeKeyFor(owner));
+    if (!parsed && owner) parsed = claimLegacy(owner);
+    const settings: Settings = {
+      ...DEFAULT_SETTINGS,
+      ...(readJson(SETTINGS_KEY) ?? parsed?.settings ?? readJson(STORE_KEY)?.settings ?? {}),
+    };
+    /*
+     * The old default was 4096, a quarter of what the proxy allows. Replies
+     * stopped mid-code-block for everyone who never opened Settings, so a
+     * saved 4096 (or lower) is lifted once. A value chosen afterwards sticks.
+     */
+    if (!window.localStorage.getItem(MAX_TOKENS_MIGRATED)) {
+      if (settings.maxTokens <= 4096) {
+        settings.maxTokens = DEFAULT_SETTINGS.maxTokens;
+        // Written back at once: load() can run twice (StrictMode), and the
+        // second run must see the lifted value, not the flag alone.
+        window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+        if (parsed) window.localStorage.setItem(storeKeyFor(owner), JSON.stringify({ ...parsed, settings }));
       }
+      window.localStorage.setItem(MAX_TOKENS_MIGRATED, "1");
+    }
+    if (parsed) {
       return {
         conversations: repairTitles((parsed.conversations ?? []).map(migrateConversation)),
         presets: (parsed.presets ?? []) as PromptPreset[],
         currentId: parsed.currentId ?? null,
         settings,
+        saved: Array.isArray(parsed.saved) ? parsed.saved : [],
+        owner,
       };
     }
+    return { conversations: [], presets: [], currentId: null, settings, saved: [], owner };
   } catch {
     // corrupted or unreadable — start fresh
   }
-  return { conversations: [], presets: [], currentId: null, settings: DEFAULT_SETTINGS, saved: [] };
+  return { conversations: [], presets: [], currentId: null, settings: DEFAULT_SETTINGS, saved: [], owner };
 }
 
-export function useConversations(defaultModel: string) {
-  const [store, setStore] = useState<Store>(() => {
-    const s = load();
-    if (!s.conversations.length) {
-      const c = emptyConversation(defaultModel, s.settings.systemPrompt);
-      return { ...s, conversations: [c], currentId: c.id };
+function persist(store: Store): void {
+  const owner = store.owner ?? null;
+  try {
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(store.settings));
+  } catch {
+    /* quota — the store write below reports nothing either */
+  }
+  try {
+    window.localStorage.setItem(storeKeyFor(owner), JSON.stringify(store));
+  } catch {
+    try {
+      const trimmed: Store = { ...store, conversations: store.conversations.slice(0, 20) };
+      window.localStorage.setItem(storeKeyFor(owner), JSON.stringify(trimmed));
+    } catch {
+      /* out of quota — nothing sensible left to do */
     }
-    if (!s.currentId || !s.conversations.some((c) => c.id === s.currentId)) {
-      return { ...s, currentId: s.conversations[0].id };
-    }
-    return s;
-  });
+  }
+}
+
+/** Every account's chats on this device, plus settings and tombstones. */
+export function wipeLocalData(): void {
+  const doomed: string[] = [];
+  for (let i = 0; i < window.localStorage.length; i++) {
+    const k = window.localStorage.key(i) ?? "";
+    if (/^nocturne\.(store|deleted|settings|artifacts)\b/.test(k)) doomed.push(k);
+  }
+  for (const k of doomed) window.localStorage.removeItem(k);
+}
+
+function initialStore(defaultModel: string, owner: string | null): Store {
+  const s = load(owner);
+  if (!s.conversations.length) {
+    const c = emptyConversation(defaultModel, s.settings.systemPrompt);
+    return { ...s, conversations: [c], currentId: c.id };
+  }
+  if (!s.currentId || !s.conversations.some((c) => c.id === s.currentId)) {
+    return { ...s, currentId: s.conversations[0].id };
+  }
+  return s;
+}
+
+/**
+ * @param owner the signed-in user's id, or null when signed out. Changing it
+ *   swaps the whole store to that account's data in the same render, so the
+ *   previous account's chats are never shown or synced under the new one.
+ */
+export function useConversations(defaultModel: string, owner: string | null = null) {
+  const [store, setStore] = useState<Store>(() => initialStore(defaultModel, owner));
+  const [deleted, setDeleted] = useState<string[]>(() => loadDeleted(owner));
+  const ownerRef = useRef(owner);
+  ownerRef.current = owner;
+
+  if ((store.owner ?? null) !== owner) {
+    persist(store);
+    setStore(initialStore(defaultModel, owner));
+    setDeleted(loadDeleted(owner));
+  }
 
   const saveTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => {
-      try {
-        window.localStorage.setItem(STORE_KEY, JSON.stringify(store));
-      } catch {
-        try {
-          const trimmed: Store = { ...store, conversations: store.conversations.slice(0, 20) };
-          window.localStorage.setItem(STORE_KEY, JSON.stringify(trimmed));
-        } catch {
-          /* out of quota — nothing sensible left to do */
-        }
-      }
-    }, 250);
+    // Written under the store's own owner, never the current one.
+    saveTimer.current = window.setTimeout(() => persist(store), 250);
     return () => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
     };
@@ -313,7 +403,6 @@ export function useConversations(defaultModel: string) {
     return c;
   }, []);
 
-  const [deleted, setDeleted] = useState<string[]>(loadDeleted);
 
   const deleteConversation = useCallback((id: string, fallbackModel: string) => {
     setStore((s) => {
@@ -328,7 +417,7 @@ export function useConversations(defaultModel: string) {
     // Remember it so a pull cannot bring it back before the server is told.
     setDeleted((prev) => {
       const next = prev.includes(id) ? prev : [...prev, id];
-      saveDeleted(next);
+      saveDeleted(ownerRef.current, next);
       return next;
     });
   }, []);
@@ -338,7 +427,7 @@ export function useConversations(defaultModel: string) {
     if (!ids.length) return;
     setDeleted((prev) => {
       const next = prev.filter((x) => !ids.includes(x));
-      saveDeleted(next);
+      saveDeleted(ownerRef.current, next);
       return next;
     });
   }, []);
@@ -442,6 +531,7 @@ export function useConversations(defaultModel: string) {
     setStore((s) => {
       const conversations = (next.conversations ?? []).map(migrateConversation);
       return {
+        ...s,
         conversations: conversations.length ? conversations : [emptyConversation("")],
         currentId: conversations[0]?.id ?? null,
         presets: next.presets ?? s.presets,
@@ -456,9 +546,11 @@ export function useConversations(defaultModel: string) {
    * never touched here — they stay device-local on purpose.
    */
   const applyRemote = useCallback(
-    (conversations: Conversation[], presets: PromptPreset[] | null) => {
+    (conversations: Conversation[], presets: PromptPreset[] | null, owner?: string | null) => {
       setStore((s) => {
-        const gone = new Set(loadDeleted());
+        // A pull that started under another account must not land here.
+        if (owner !== undefined && (s.owner ?? null) !== owner) return s;
+        const gone = new Set(loadDeleted(s.owner));
         const list = conversations
           .filter((c) => !gone.has(c.id))
           .map(migrateConversation);

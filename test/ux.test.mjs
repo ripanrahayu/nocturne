@@ -46,6 +46,12 @@ const SESSION = {
   expires_at: Date.now() + 3_600_000,
   user: { id: "u1", email: "ripanrahayu02@gmail.com" },
 };
+/*
+ * Signed in, the store lives under the user's own key: every account on a
+ * device keeps a separate history. Without Supabase configured there is no
+ * session, and the plain key is used.
+ */
+const storeKey = (w) => (w.localStorage.getItem("nocturne.session.v1") && w.localStorage.getItem("nocturne.store.v1.u.u1") ? "nocturne.store.v1.u.u1" : "nocturne.store.v1");
 
 const okReply = async (href) => {
   if (!href.includes("/api/river")) return null;
@@ -129,7 +135,7 @@ ok("the last message carries a timestamp", !!when, when?.textContent);
 ok("the timestamp has an absolute title for hover", !!when?.getAttribute("title"));
 
 const clockEl = doc.querySelector(".reply-clock");
-const store = JSON.parse(w.localStorage.getItem("nocturne.store.v1") || "{}");
+const store = JSON.parse(w.localStorage.getItem(storeKey(w)) || "{}");
 const allMsgs = Object.values(store.conversations?.[0]?.messages ?? {});
 const withElapsed = allMsgs.filter((m) => m.elapsedMs != null);
 ok(
@@ -166,7 +172,7 @@ const levels = (effortOptions(riverModel) ?? []).map((o) => o.label);
   const levelBtn = [...doc.querySelectorAll(".effort-choice")].find((b) => /Thorough/.test(b.textContent));
   if (levelBtn) levelBtn.click();
   await t.wait(2600);
-  const after = JSON.parse(w.localStorage.getItem("nocturne.store.v1") || "{}");
+  const after = JSON.parse(w.localStorage.getItem(storeKey(w)) || "{}");
   ok(
     "the chosen level is stored per model",
     after.settings?.effort?.["deepseek-ai/DeepSeek-V4.1-Flash"] === "high",
@@ -210,7 +216,7 @@ ok("the log hides its model column when only one model ran", /\{!singleModel &&/
   t2.click(w2.document.querySelector(".composer .send-btn"));
   await t2.wait(2000);
 
-  const st = JSON.parse(w2.localStorage.getItem("nocturne.store.v1") || "{}");
+  const st = JSON.parse(w2.localStorage.getItem(storeKey(w2)) || "{}");
   const list = Object.values(st.conversations?.[0]?.messages ?? {});
   const failed = list.find((m) => m.role === "assistant");
   ok("a failed turn is recorded with an error", !!failed?.error, failed?.error);

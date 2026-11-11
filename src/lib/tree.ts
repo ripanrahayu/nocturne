@@ -171,6 +171,12 @@ export type Store = {
    */
   /** Saved replies — distinct from a pinned conversation, which already exists. */
   saved?: SavedMessage[];
+  /**
+   * The signed-in user this data belongs to; null is the signed-out/local
+   * scope. Each owner has its own storage key, and sync refuses to push a
+   * store whose owner is not the session's user.
+   */
+  owner?: string | null;
 };
 
 export interface SavedMessage {
