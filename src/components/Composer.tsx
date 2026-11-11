@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Attachment, Settings } from "../lib/types";
 import { estimateTokens, readFileAsAttachment } from "../lib/utils";
 import { supportsVision } from "../lib/providers";
@@ -81,6 +81,8 @@ interface Props {
   onOpenModel?: () => void;
   modelLabel?: string;
   effortLabel?: string;
+  /** A compact bar under the action row: the chat's GitHub project and branch. */
+  footer?: ReactNode;
 }
 
 export function Composer({
@@ -102,6 +104,7 @@ export function Composer({
   onOpenModel,
   modelLabel,
   effortLabel,
+  footer,
 }: Props) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -420,6 +423,7 @@ export function Composer({
             </span>
           )}
 
+          <span className="composer-spacer" aria-hidden="true" />
           <button
             className={`icon-btn mic-btn${dictation.listening ? " live" : ""}`}
             title={
@@ -453,6 +457,7 @@ export function Composer({
             </button>
           )}
         </div>
+        {footer && <div className="composer-footer">{footer}</div>}
       </div>
       <div className="disclaimer">
         {t("foot.local")}
