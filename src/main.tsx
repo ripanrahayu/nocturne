@@ -8,6 +8,7 @@ import "./refresh.css";
 // Last, so the light palette can override every surface without specificity
 // fights of its own.
 import "./light.css";
+import "./landing.css";
 import { initTheme } from "./lib/theme";
 import { initLang } from "./lib/i18n";
 import { initFontSize } from "./lib/fontsize";
