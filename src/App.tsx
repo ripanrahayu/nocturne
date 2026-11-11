@@ -59,6 +59,8 @@ import {
   type Project,
 } from "./lib/features";
 import { ArtifactPanel } from "./components/ArtifactPanel";
+import { TopbarStatus } from "./components/TopbarStatus";
+import { HomeDashboard } from "./components/HomeDashboard";
 
 /**
  * "9 Nov 2026" for the divider above each day of messages, in the interface
@@ -133,6 +135,7 @@ function Toast({ text }: { text: string }) {
 }
 
 const DISMISSED_KEY = "nocturne.artifacts.dismissed.v1";
+const HOME_SEEN_KEY = "nocturne.home.seen.v1";
 
 const STARTERS = [
   { titleKey: "app.starter1", bodyKey: "app.starter1Body" },
@@ -209,6 +212,26 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  /*
+   * The home dashboard: the first screen after signing in, once per tab, and
+   * whenever the logo in the top bar is tapped. Picking or starting a chat
+   * leaves it.
+   */
+  const [homeOpen, setHomeOpen] = useState(() => {
+    try {
+      return !window.sessionStorage.getItem(HOME_SEEN_KEY);
+    } catch {
+      return true;
+    }
+  });
+  const leaveHome = useCallback(() => {
+    setHomeOpen(false);
+    try {
+      window.sessionStorage.setItem(HOME_SEEN_KEY, "1");
+    } catch {
+      /* without sessionStorage the dashboard simply shows on every load */
+    }
+  }, []);
 
   const authRoute = useAuthRoute();
   const syncApi = useSync({
@@ -827,7 +850,8 @@ export default function App() {
   const newChat = useCallback(() => {
     if (busy) stop();
     store.newConversation(model, settings.systemPrompt);
-  }, [busy, model, settings.systemPrompt, stop, store]);
+    leaveHome();
+  }, [busy, leaveHome, model, settings.systemPrompt, stop, store]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -929,6 +953,17 @@ export default function App() {
   const activeSysPrompt = conversation?.systemPrompt ?? "";
   const hasKey = !provider.needsKey || Boolean(settings.keys[settings.providerId]?.trim());
   const lastAssistantId = [...thread].reverse().find((m) => m.role === "assistant")?.id;
+
+  /* For the top bar: the open chat's name and the state of its latest reply. */
+  const lastReply = lastAssistantId ? (conversation?.messages[lastAssistantId] ?? null) : null;
+  const streamText = streamId ? (conversation?.messages[streamId]?.content ?? "") : "";
+  const topbarTitle = !conversation
+    ? null
+    : !conversation.title || conversation.title === "New chat"
+      ? thread.length
+        ? t("app.newChat")
+        : null
+      : conversation.title;
 
   /*
    * One fetch per signed-in session, not per message. If it fails the chat still
@@ -1093,6 +1128,21 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncApi.session]);
 
+  /* Signing in (or switching account) in this tab opens on the dashboard. */
+  const homeUser = useRef(syncApi.session?.user.id ?? null);
+  const firstSyncDone = useRef(false);
+  useEffect(() => {
+    const id = syncApi.session?.user.id ?? null;
+    if (id !== homeUser.current) {
+      homeUser.current = id;
+      firstSyncDone.current = false;
+      if (id) setHomeOpen(true);
+    }
+  }, [syncApi.session?.user.id]);
+  if (syncApi.sync === "synced" || syncApi.sync === "offline" || syncApi.sync === "error") {
+    firstSyncDone.current = true;
+  }
+
   /*
    * No session, no app. There is no "continue without an account" door any
    * more: every chat belongs to a signed-in account.
@@ -1127,6 +1177,7 @@ export default function App() {
         }}
         onSelect={(id) => {
           store.selectConversation(id);
+          leaveHome();
           if (window.innerWidth <= 820) setSidebarOpen(false);
         }}
         onDelete={(id) => store.deleteConversation(id, model)}
@@ -1162,13 +1213,22 @@ export default function App() {
             * Artifacts towards the middle.
             */}
           {/*
-            The app had no name anywhere except the drawer, which is closed most
-            of the time on a phone. Centred and compact, so it never competes
-            with Artifacts or the overflow menu on the right.
+            Centred: the logo, then the open chat's name, then what the AI is
+            doing. Absolutely positioned, so the buttons keep their places.
           */}
-          <div className="topbar-wordmark" aria-label="Nocturne">
-            <span className="topbar-mark" aria-hidden="true">N</span>
-            <span className="topbar-name">Nocturne</span>
+          <div className="topbar-center">
+            <button
+              className="topbar-wordmark"
+              aria-label={`Nocturne — ${t("home.back")}`}
+              title={t("home.back")}
+              onClick={() => setHomeOpen(true)}
+            >
+              <span className="topbar-mark" aria-hidden="true">N</span>
+              <span className="topbar-name">Nocturne</span>
+            </button>
+            {!homeOpen && (
+              <TopbarStatus title={topbarTitle} busy={busy} streamText={streamText} last={lastReply} />
+            )}
           </div>
 
           {/*
@@ -1313,6 +1373,8 @@ export default function App() {
           </div>
         </div>
 
+        {/* Hidden, not unmounted, behind the dashboard: a half-typed draft survives. */}
+        <div className="workspace" hidden={homeOpen}>
         <div className="scroller" ref={scrollRef}>
           {thread.length === 0 ? (
             <div className="empty">
@@ -1433,6 +1495,17 @@ export default function App() {
           onOpenLibrary={() => setLibraryOpen(true)}
           rateLeft={rateLeft}
         />
+        </div>
+        {homeOpen && (
+          <HomeDashboard
+            email={syncApi.session?.user.email ?? null}
+            loading={!firstSyncDone.current}
+            onNewChat={newChat}
+            onLibrary={() => setLibraryOpen(true)}
+            onSettings={() => setSettingsOpen(true)}
+            onUsage={() => setUsageOpen(true)}
+          />
+        )}
       </main>
       {/*
         * Mounted while the chat has artifacts, hidden when closed.

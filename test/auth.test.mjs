@@ -24,8 +24,11 @@ ok("still no session", !dom.window.localStorage.getItem("nocturne.session.v1"));
 /* ---------- correct password ---------- */
 await t.signIn("kovak@test.dev", "rahasia123", 600);
 ok("signed in — session stored", !!dom.window.localStorage.getItem("nocturne.session.v1"));
-ok("the workspace opens after sign in", !!document.querySelector(".composer"));
+ok("sign-in lands on the home dashboard", !!document.querySelector(".home"));
 ok("the address bar is back at /", dom.window.location.pathname === "/", dom.window.location.pathname);
+click(document.querySelector(".home-new"));
+await wait(200);
+ok("Chat baru opens the workspace", !document.querySelector(".home") && !document.querySelector(".workspace")?.hidden);
 
 /* ---------- write a chat, confirm it reaches the server ---------- */
 type("halo dari test");
@@ -35,9 +38,11 @@ await wait(400);
 
 // sync pushes on a 2.5s debounce
 await wait(3200);
-const rows = [...mock.db.conversations.values()];
+// Chat baru made a fresh conversation (like the sidebar button), so the one
+// with the message is the one that matters.
+const rows = [...mock.db.conversations.values()].filter((r) => Object.keys(r.payload?.messages ?? {}).length > 0);
 ok("conversation pushed to server", rows.length === 1, `rows=${rows.length}`);
-ok("pushed payload has the message tree", !!rows[0]?.payload?.messages, JSON.stringify(rows[0]?.payload ?? {}).slice(0, 90));
+ok("pushed payload has the message tree", Object.values(rows[0]?.payload?.messages ?? {}).some((m) => m.content === "halo dari test"), JSON.stringify(rows[0]?.payload ?? {}).slice(0, 90));
 ok("pushed conversation is owned by the user", rows[0]?.owner === "user-1", String(rows[0]?.owner));
 
 /* ---------- local data is written for this account ---------- */
