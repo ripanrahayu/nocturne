@@ -92,5 +92,41 @@ ok("the owner's chats come back", back.includes("Chat owner 1"), back.join(" | "
 ok("the tester's chat does not follow", !back.includes("Chat tester"), back.join(" | "));
 
 ok("no react errors", t.errors.length === 0, t.errors.slice(0, 2).join(" | "));
+
+/* 6. Every secret field can be revealed and hidden again. */
+{
+  const L = await boot({ login: true, respond: streamReply(["ok"]), route: mock.route.bind(mock) });
+  const d = L.dom.window.document;
+  const pwd = d.querySelector('.login-field input[type="password"]');
+  const eye = pwd?.parentElement?.querySelector(".secret-toggle");
+  ok("the login password has an eye button", !!eye);
+  L.click(eye);
+  await L.wait(30);
+  ok("tapping it shows the password", d.querySelector(".login-field .secret-input input")?.type === "text");
+  L.click(eye);
+  await L.wait(30);
+  ok("tapping again hides it", d.querySelector(".login-field .secret-input input")?.type === "password");
+
+  const S = await boot({
+    respond: streamReply(["ok"]),
+    storage: { conversations: [], presets: [], currentId: null, settings: { providerId: "openai", keys: { openai: "sk-x" } } },
+  });
+  const sd = S.dom.window.document;
+  const gear = [...sd.querySelectorAll(".foot-btn")].find((b) => /Settings|Pengaturan/.test(b.textContent));
+  S.click(gear);
+  await S.wait(150);
+  const key = sd.querySelector('.modal .secret-input input[type="password"]');
+  ok("the provider API key has an eye button", !!key?.parentElement?.querySelector(".secret-toggle"));
+  S.click(key.parentElement.querySelector(".secret-toggle"));
+  await S.wait(30);
+  ok("tapping it reveals the key", sd.querySelector(".modal .secret-input input")?.value === "sk-x" &&
+    sd.querySelector(".modal .secret-input input")?.type === "text");
+  const fs = await import("node:fs");
+  const settingsSrc = fs.readFileSync(new URL("../src/components/SettingsModal.tsx", import.meta.url), "utf8");
+  const accountSrc = fs.readFileSync(new URL("../src/components/AccountModal.tsx", import.meta.url), "utf8");
+  ok("no bare password input is left in Settings", !/type="password"/.test(settingsSrc) && (settingsSrc.match(/<SecretInput/g) ?? []).length === 2);
+  ok("the account modal password has the eye too", /<SecretInput/.test(accountSrc) && !/type="password"/.test(accountSrc));
+}
+
 console.log(`\nakun: ${pass}/${pass + fail.length} passed`);
 process.exit(fail.length ? 1 : 0);

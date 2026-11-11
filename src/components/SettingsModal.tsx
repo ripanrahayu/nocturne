@@ -24,6 +24,7 @@ import {
 import { resetBrowserDead } from "../lib/dictation";
 import { listOllamaModels, listOpenAiModels } from "../lib/api";
 import { IconTrash, IconX } from "./Icons";
+import { SecretInput } from "./SecretInput";
 import type { Memory } from "../lib/features";
 
 interface Props {
@@ -264,9 +265,9 @@ export function SettingsModal({
               {provider.needsKey && (
                 <div className="field">
                   <label>{PROVIDERS[settings.providerId].label} {t("settings.apiKey")}</label>
-                  <input
+                  <SecretInput
                     className="input mono"
-                    type="password"
+                    
                     autoComplete="off"
                     spellCheck={false}
                     placeholder={provider.id === "anthropic" ? "sk-ant-…" : "sk-…"}
@@ -366,9 +367,9 @@ export function SettingsModal({
 
                   <div className="field">
                     <label>{tp.label} {t("settings.apiKey")}</label>
-                    <input
+                    <SecretInput
                       className="input mono"
-                      type="password"
+                      
                       autoComplete="off"
                       spellCheck={false}
                       placeholder={tp.keyHint}
