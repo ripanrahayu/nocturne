@@ -73,6 +73,11 @@ export interface Conversation {
   pinned?: boolean;
   /** groups this chat under a project whose instructions apply to it */
   projectId?: string;
+  /**
+   * The GitHub repository and branch this chat pushes to, chosen in the
+   * chat's project bar. Pushes from the chat default to it.
+   */
+  github?: { repo: string; branch: string };
 }
 
 export interface PromptPreset {
