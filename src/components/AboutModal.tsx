@@ -28,10 +28,10 @@ export function AboutModal({
 }: Props) {
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal about" role="dialog" aria-modal="true" aria-label="About Nocturne">
+      <div className="modal about" role="dialog" aria-modal="true" aria-label={t("about.dialogLabel")}>
         <div className="modal-head">
           <div className="modal-title">{t("about.title")}</div>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
+          <button className="icon-btn" onClick={onClose} aria-label={t("app.close")}>
             <IconX size={17} />
           </button>
         </div>

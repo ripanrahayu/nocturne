@@ -72,8 +72,8 @@ const src = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
    * opening, closing, scrolling or switching chats cannot make it disappear
    * while artifacts still exist in that chat.
    */
-  ok("the button follows the conversation", /\{artifactBlocks\.length > 0 && \(/.test(app));
-  ok("artifact blocks come from the thread", /\[thread\],/.test(app));
+  ok("the button follows the conversation", /\{artifacts\.length > 0 && \(/.test(app));
+  ok("artifact blocks come from the thread", /\[thread, streamId\],/.test(app));
 
   const md = src("src/lib/markdown.tsx");
   /* During a stream the closing fence has not arrived yet. */

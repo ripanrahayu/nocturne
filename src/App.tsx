@@ -37,6 +37,14 @@ import { useSync } from "./lib/sync";
 import { isOwnerEmail, isPrivateInstance } from "./lib/env";
 import { getLang, SPEECH_TAG, t } from "./lib/i18n";
 import { extractCodeBlocks } from "./lib/markdown";
+import { conversationArtifacts } from "./lib/artifact";
+import {
+  AUTO_CONTINUE_MAX,
+  continuationPrompt,
+  hasOpenFence,
+  isLengthStop,
+  mergeContinuation,
+} from "./lib/continuation";
 import {
   addMemory,
   deleteMemory,
@@ -73,16 +81,14 @@ import { followUps } from "./lib/followups";
  * kept: a wall of mixed-script noise is not a reply, and leaving it there
  * makes the conversation look broken for anyone reading it later.
  */
-const GARBLED =
-  "That reply came back as mixed-language noise instead of an answer, so it was discarded. Retry, or choose another model in the top bar.";
+const garbledMessage = () => t("error.garbledReply");
 
 /**
  * Shown when the model spent its whole output budget before writing anything.
  * Long logs make reasoning models think past the limit; the fix is a shorter
  * question or a model that answers directly, not a retry of the same thing.
  */
-const BUDGET =
-  "That model used up its whole reply budget on hidden reasoning before writing an answer. Ask something narrower, or switch to a model that answers directly.";
+const budgetMessage = () => t("error.budgetReply");
 
 /** Narrow enough that long labels must be shortened. */
 const NARROW_QUERY = "(max-width: 560px)";
@@ -98,7 +104,7 @@ function PrivateNotice() {
       <div className="login-card">
         <h1 className="login-title">Nocturne</h1>
         <p className="login-sub">
-          This is a private instance. Sign in with the owner account to use it.
+          {t("private.notice")}
         </p>
       </div>
     </div>
@@ -124,6 +130,8 @@ function Toast({ text }: { text: string }) {
   return <div className="toast">{text}</div>;
 }
 
+const DISMISSED_KEY = "nocturne.artifacts.dismissed.v1";
+
 const STARTERS = [
   { titleKey: "app.starter1", bodyKey: "app.starter1Body" },
   { titleKey: "app.starter2", bodyKey: "app.starter2Body" },
@@ -145,6 +153,7 @@ export default function App() {
   const [draft, setDraft] = useState("");
   // Bumped whenever an outside source fills the composer, so it can take focus.
   const [fillTick, setFillTick] = useState(0);
+  const [fillText, setFillText] = useState("");
   /*
    * The composer owns its text, so App cannot read it to append. A counter is
    * enough: App says "append this", the composer does the appending against
@@ -214,6 +223,8 @@ export default function App() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedToBottom = useRef(true);
   const [streamId, setStreamId] = useState<string | null>(null);
+  /* A reply to resume automatically once the current request settles. */
+  const [autoContinue, setAutoContinue] = useState<{ id: string; round: number } | null>(null);
   /*
    * The shared balance's hourly budget, as last reported by the proxy. Null
    * until a River call has happened, so nothing is shown for a personal key.
@@ -404,6 +415,8 @@ export default function App() {
         "setiap jalur dari klik pengguna sampai hasil akhir tersambung.",
         "Gunakan satu file HTML mandiri tanpa CDN atau library eksternal, karena",
         "pratinjau tidak selalu punya koneksi internet.",
+        "Instruksi, checklist, dan penjelasan ditulis sebagai teks biasa atau",
+        "daftar Markdown, jangan dibungkus blok kode.",
       ].join(" ");
 
       const sysPrompt = [
@@ -432,10 +445,16 @@ export default function App() {
       );
       pinnedToBottom.current = true;
 
+      let turnText = "";
+      let turnStop: string | undefined;
+      let turnFailed = false;
       await streamChat(
         { settings, model: modelId, systemPrompt: sysPrompt, messages: history, signal: controller.signal },
         {
-          onDelta: (text) => store.appendToMessage(convId, assistantId, text),
+          onDelta: (text) => {
+            turnText += text;
+            store.appendToMessage(convId, assistantId, text);
+          },
           onUsage: (usage) => {
             store.updateMessage(convId, assistantId, { usage });
             store.patchConversation(convId, (c) => ({
@@ -446,8 +465,17 @@ export default function App() {
               },
             }));
           },
-          onDone: (stopReason) => store.updateMessage(convId, assistantId, { stopReason }),
-          onError: (message) => store.updateMessage(convId, assistantId, { error: message, content: "" }),
+          onDone: (stopReason) => {
+            turnStop = stopReason;
+            store.updateMessage(convId, assistantId, {
+              stopReason,
+              error: isLengthStop(stopReason) && !turnText.trim() ? budgetMessage() : undefined,
+            });
+          },
+          onError: (message) => {
+            turnFailed = true;
+            store.updateMessage(convId, assistantId, { error: message, content: "" });
+          },
           /*
            * The hourly budget, straight from the proxy.
            *
@@ -460,15 +488,18 @@ export default function App() {
             setRateLeft({ remaining: info.remaining, limit: info.limit, resetAt: info.resetAt }),
           // Checked after the stream ends: a garbled reply is not a reply, and
           // keeping it as one wastes the next person's read.
-          onGarbled: () => store.updateMessage(convId, assistantId, { error: GARBLED, content: "" }),
+          onGarbled: () => {
+            turnFailed = true;
+            store.updateMessage(convId, assistantId, { error: garbledMessage(), content: "" });
+          },
         },
       );
 
       // Swap the temp streaming id for a permanent one.
+      const realId = uid();
       store.patchConversation(convId, (c) => {
         const live = c.messages[assistantId];
         if (!live) return {};
-        const realId = uid();
         const messages = { ...c.messages };
         delete messages[assistantId];
         messages[realId] = {
@@ -486,6 +517,10 @@ export default function App() {
       abortRef.current = null;
       setStreamId(null);
       setBusy(false);
+      // Cut off inside a code block: carry on without waiting for a tap.
+      if (!turnFailed && isLengthStop(turnStop) && turnText.trim() && hasOpenFence(turnText)) {
+        setAutoContinue({ id: realId, round: 1 });
+      }
     },
     [defaultModel, settings, store],
   );
@@ -539,6 +574,9 @@ export default function App() {
         parent.id,
       );
 
+      let turnText = "";
+      let turnStop: string | undefined;
+      let turnFailed = false;
       void streamChat(
         {
           settings,
@@ -548,7 +586,10 @@ export default function App() {
           signal: controller.signal,
         },
         {
-          onDelta: (t) => store.appendToMessage(conversation.id, assistantId, t),
+          onDelta: (t) => {
+            turnText += t;
+            store.appendToMessage(conversation.id, assistantId, t);
+          },
           onUsage: (usage) => store.updateMessage(conversation.id, assistantId, { usage }),
           onDone: (stopReason) => {
             /*
@@ -556,28 +597,30 @@ export default function App() {
              * log a reasoning model can spend the whole allowance thinking and
              * emit nothing, which used to look like the model answering with
              * silence. Say what happened instead of leaving an empty bubble.
+             * The text is tracked here: the `conversation` captured by this
+             * closure predates the stream, so reading the message from it
+             * always looked empty and hid every truncated regeneration.
              */
-            if (stopReason === "length") {
-              const live = conversation.messages[assistantId];
-              const empty = !live || live.content.trim().length === 0;
-              store.updateMessage(conversation.id, assistantId, {
-                stopReason,
-                error: empty ? BUDGET : undefined,
-              });
-              return;
-            }
-            store.updateMessage(conversation.id, assistantId, { stopReason });
+            turnStop = stopReason;
+            store.updateMessage(conversation.id, assistantId, {
+              stopReason,
+              error: isLengthStop(stopReason) && !turnText.trim() ? budgetMessage() : undefined,
+            });
           },
-          onGarbled: () =>
-            store.updateMessage(conversation.id, assistantId, { error: GARBLED, content: "" }),
-          onError: (message) =>
-            store.updateMessage(conversation.id, assistantId, { error: message, content: "" }),
+          onGarbled: () => {
+            turnFailed = true;
+            store.updateMessage(conversation.id, assistantId, { error: garbledMessage(), content: "" });
+          },
+          onError: (message) => {
+            turnFailed = true;
+            store.updateMessage(conversation.id, assistantId, { error: message, content: "" });
+          },
         },
       ).then(() => {
+        const realId = uid();
         store.patchConversation(conversation.id, (c) => {
           const live = c.messages[assistantId];
           if (!live) return {};
-          const realId = uid();
           const messages = { ...c.messages };
           delete messages[assistantId];
           messages[realId] = {
@@ -590,6 +633,9 @@ export default function App() {
         abortRef.current = null;
         setStreamId(null);
         setBusy(false);
+        if (!turnFailed && isLengthStop(turnStop) && turnText.trim() && hasOpenFence(turnText)) {
+          setAutoContinue({ id: realId, round: 1 });
+        }
       });
     },
     [busy, conversation, settings, store],
@@ -609,35 +655,43 @@ export default function App() {
     * done.
     */
   const continueReply = useCallback(
-    async (messageId: string) => {
+    async (messageId: string, round = 0) => {
       if (!conversation || busy) return;
       const live = conversation.messages[messageId];
       if (!live || !live.content.trim()) return;
 
       const convId = conversation.id;
-      const history = pathFromHead(conversation);
-      const answerLang = getLang();
-      const nudge =
-        answerLang === "id"
-          ? "Lanjutkan balasan yang terpotong tadi PERSIS dari karakter terakhir. Jangan mengulang bagian yang sudah ditulis, jangan membuka dengan kalimat pengantar, dan jangan menutup blok kode sebelum selesai."
-          : "Continue the truncated reply EXACTLY from the last character. Do not repeat what was already written, do not add an introduction, and do not close a code block before it is finished.";
-
-      /* The nudge is sent as a system aside, not as a user bubble. */
-      const sysPrompt = [
-        store.conversations.find((c) => c.id === convId)?.systemPrompt || settings.systemPrompt || "",
-        nudge,
-      ]
-        .filter((p) => p.trim())
-        .join("\n\n");
+      /*
+       * The truncated reply, then a hidden user turn asking for the rest.
+       *
+       * Ending the request on the assistant message (a "prefill") only works on
+       * Anthropic. The OpenAI-style models behind River answer it by starting a
+       * fresh reply, or with nothing at all — which is why tapping Continue
+       * looked dead. A trailing user turn works everywhere; it never becomes a
+       * bubble, and what comes back is appended to the truncated message.
+       */
+      const history = pathFromHead({ ...conversation, headId: messageId });
+      const answerLang = getLang() === "id" ? "id" : "en";
+      const nudge: Message = {
+        id: `continue-${uid()}`,
+        role: "user",
+        content: continuationPrompt(live.content, answerLang),
+        createdAt: Date.now(),
+        parentId: messageId,
+      };
+      const sysPrompt =
+        store.conversations.find((c) => c.id === convId)?.systemPrompt || settings.systemPrompt || "";
 
       const controller = new AbortController();
       abortRef.current = controller;
       setBusy(true);
+      setStreamId(messageId);
 
-      /* Where the existing text ends. Everything after this is appended. */
-      const baseLength = live.content.length;
+      const base = live.content;
       let extra = "";
       let coalesceQueued = false;
+      let stopReason: string | undefined;
+      let failed = false;
       /*
        * Coalesce writes. appendToMessage on every token would re-render the
        * whole thread per delta for a reply that is already thousands of
@@ -646,15 +700,11 @@ export default function App() {
       const flush = () => {
         if (!coalesceQueued) return;
         coalesceQueued = false;
+        const merged = mergeContinuation(base, extra);
         store.patchConversation(convId, (c) => {
           const m = c.messages[messageId];
           if (!m) return {};
-          return {
-            messages: {
-              ...c.messages,
-              [messageId]: { ...m, content: baseLength === 0 ? extra : m.content.slice(0, baseLength) + extra },
-            },
-          };
+          return { messages: { ...c.messages, [messageId]: { ...m, content: merged } } };
         });
       };
       const timer = window.setInterval(flush, 90);
@@ -662,37 +712,80 @@ export default function App() {
       const modelId = store.conversations.find((c) => c.id === convId)?.model ?? defaultModel;
 
       await streamChat(
-        { settings, model: modelId, systemPrompt: sysPrompt, messages: history, signal: controller.signal },
+        {
+          settings,
+          model: modelId,
+          systemPrompt: sysPrompt,
+          messages: [...history, nudge],
+          signal: controller.signal,
+        },
         {
           onDelta: (text) => {
             extra += text;
             coalesceQueued = true;
           },
           onUsage: (usage) => {
-            store.updateMessage(convId, messageId, { usage });
+            store.updateMessage(convId, messageId, {
+              usage: live.usage
+                ? {
+                    inputTokens: live.usage.inputTokens + usage.inputTokens,
+                    outputTokens: live.usage.outputTokens + usage.outputTokens,
+                    costUsd: live.usage.costUsd + usage.costUsd,
+                  }
+                : usage,
+            });
           },
-          onDone: (stopReason) => {
-            flush();
-            store.updateMessage(convId, messageId, { stopReason });
+          onDone: (reason) => {
+            stopReason = reason;
           },
+          // A failed continuation must not wipe the text that was already there.
           onError: (message) => {
-            flush();
-            store.updateMessage(convId, messageId, { error: message });
+            failed = true;
+            showToast(message.split("\n")[0].slice(0, 160));
           },
           onGarbled: () => {
-            flush();
-            store.updateMessage(convId, messageId, { error: GARBLED });
+            failed = true;
+            extra = "";
+            showToast(t("reply.continueGarbled"));
           },
         },
       );
 
       window.clearInterval(timer);
+      coalesceQueued = true;
       flush();
+      const finalText = mergeContinuation(base, extra);
+      const added = finalText.length > base.length;
+      if (!failed && stopReason !== "aborted") {
+        // Still cut off keeps the Continue button; finished clears it.
+        store.updateMessage(convId, messageId, { stopReason: stopReason ?? "stop" });
+      }
       abortRef.current = null;
+      setStreamId(null);
       setBusy(false);
+
+      if (failed || stopReason === "aborted") return;
+      if (!added && isLengthStop(stopReason)) {
+        showToast(t("reply.continueEmpty"));
+        return;
+      }
+      if (isLengthStop(stopReason) && hasOpenFence(finalText) && round < AUTO_CONTINUE_MAX) {
+        setAutoContinue({ id: messageId, round: round + 1 });
+      }
     },
-    [busy, conversation, defaultModel, settings, store],
+    [busy, conversation, defaultModel, settings, showToast, store],
   );
+
+  /*
+   * Automatic continuation, for replies cut off inside a code block. Run from
+   * an effect so it uses the conversation as it is after the last write.
+   */
+  useEffect(() => {
+    if (!autoContinue || busy) return;
+    const { id, round } = autoContinue;
+    setAutoContinue(null);
+    void continueReply(id, round);
+  }, [autoContinue, busy, continueReply]);
 
   /** Editing an old message forks a new branch from its parent. */
   const editAndResend = useCallback(
@@ -793,7 +886,7 @@ export default function App() {
       ),
       "application/json",
     );
-    showToast("Backup downloaded");
+    showToast(t("app.backupDone"));
   };
 
   const importAll = (file: File) => {
@@ -802,22 +895,22 @@ export default function App() {
       try {
         const json = JSON.parse(String(reader.result));
         if (!Array.isArray(json.conversations) && !Array.isArray(json.presets))
-          throw new Error("Not a Nocturne backup");
+          throw new Error(t("app.notBackup"));
         store.importStore({
           conversations: json.conversations ?? [],
           presets: json.presets,
           settings: json.settings,
         });
-        showToast("Import complete");
+        showToast(t("app.importDone"));
       } catch (err) {
-        showToast(`Import failed: ${(err as Error).message}`);
+        showToast(t("app.importFailed", { msg: (err as Error).message }));
       }
     };
     reader.readAsText(file);
   };
 
   const wipe = () => {
-    if (!confirm("Delete every conversation, preset, key and setting? This cannot be undone."))
+    if (!confirm(t("app.confirmWipe")))
       return;
     window.localStorage.removeItem("nocturne.store.v1");
     location.reload();
@@ -935,7 +1028,7 @@ export default function App() {
   );
   const onSavePresetMessage = useCallback(
     (text: string) => {
-      const name = text.replace(/\s+/g, " ").trim().slice(0, 42) || "Preset";
+      const name = text.replace(/\s+/g, " ").trim().slice(0, 42) || t("app.savedPreset");
       store.createPreset(name, text);
       showToast(t("app.savedToLibrary"));
     },
@@ -945,16 +1038,54 @@ export default function App() {
   const artifactBlocks = useMemo(
     () =>
       thread
-        .filter((m) => m.role === "assistant" && !m.error)
+        // The reply still being written is left out until it finishes, so a
+        // half-written page never mounts a frame that reloads on every token.
+        .filter((m) => m.role === "assistant" && !m.error && m.id !== streamId)
         .flatMap((m) =>
           extractCodeBlocks(m.content).map((b) => ({ ...b, messageId: m.id })),
         )
-        // Ignore one-liners; the panel is for files. 24 was too strict: a
-        // three-line SVG or a short HTML fragment is still a thing worth
-        // previewing, and skipping it looked like the button was broken.
         .filter((b) => b.code.trim().length >= 12),
-    [thread],
+    [thread, streamId],
   );
+
+  /*
+   * Deleted artifacts, per conversation, by content id. Kept on this device
+   * only: the reply text is untouched, this just hides the tab.
+   */
+  const [dismissedArtifacts, setDismissedArtifacts] = useState<Record<string, string[]>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "{}") ?? {};
+    } catch {
+      return {};
+    }
+  });
+  const artifacts = useMemo(
+    () =>
+      conversationArtifacts(
+        artifactBlocks,
+        new Set(conversation ? dismissedArtifacts[conversation.id] ?? [] : []),
+      ),
+    [artifactBlocks, conversation?.id, dismissedArtifacts],
+  );
+  const deleteArtifact = useCallback(
+    (id: string) => {
+      if (!conversation) return;
+      setDismissedArtifacts((cur) => {
+        const next = { ...cur, [conversation.id]: [...(cur[conversation.id] ?? []), id] };
+        try {
+          localStorage.setItem(DISMISSED_KEY, JSON.stringify(next));
+        } catch {
+          /* storage full or blocked: the deletion still holds for this session */
+        }
+        return next;
+      });
+      showToast(t("art.deleted"));
+    },
+    [conversation, showToast],
+  );
+  useEffect(() => {
+    if (artifactsOpen && artifacts.length === 0) setArtifactsOpen(false);
+  }, [artifactsOpen, artifacts.length]);
 
   /*
    * Private build: no session, no app — and no "continue without an account"
@@ -1039,7 +1170,7 @@ export default function App() {
       )}
 
       <main className="main">
-        <div className="topbar">
+        <div className="topbar" data-under-sheet={usageOpen || undefined}>
           <button
             className="icon-btn"
             onClick={() => setSidebarOpen((v) => !v)}
@@ -1069,7 +1200,7 @@ export default function App() {
             Artifacts keeps its own button because it is the one thing you reach
             for while reading, and it needs the count visible.
           */}
-          {artifactBlocks.length > 0 && (
+          {artifacts.length > 0 && (
             <button
               className={`icon-btn artifact-btn${artifactsOpen ? " active" : ""}`}
               onClick={() => setArtifactsOpen((v) => !v)}
@@ -1077,7 +1208,7 @@ export default function App() {
               aria-pressed={artifactsOpen}
             >
               <IconArtifact size={17} />
-              <span className="artifact-count">{artifactBlocks.length}</span>
+              <span className="artifact-count">{artifacts.length}</span>
             </button>
           )}
 
@@ -1085,7 +1216,7 @@ export default function App() {
             <button
               className={`icon-btn${chatMenuOpen ? " active" : ""}`}
               onClick={() => setChatMenuOpen((v) => !v)}
-              title="More"
+              title={t("app.more")}
               aria-haspopup="menu"
               aria-expanded={chatMenuOpen}
             >
@@ -1228,15 +1359,15 @@ export default function App() {
                       key={s.titleKey}
                       className="starter"
                       /*
-                       * Goes through setDraftAppend, the one path the composer
-                       * actually listens to.
-                       *
-                       * These cards set the App-level draft and bumped fillTick,
-                       * which worked until the draft moved inside Composer for
-                       * performance. After that App wrote a value nobody read
-                       * and the box stayed empty — the same mistake presets made.
+                       * A suggestion replaces the box rather than appending:
+                       * tapping a second card used to stack both prompts. The
+                       * text and the tick are set in one batch, so the
+                       * composer's fill effect sees the new text.
                        */
-                      onClick={() => setDraftAppend(body)}
+                      onClick={() => {
+                        setFillText(body);
+                        setFillTick((n) => n + 1);
+                      }}
                     >
                       <strong>{title}</strong>
                       {body}
@@ -1317,6 +1448,7 @@ export default function App() {
           disabled={!conversation}
           contextLimit={modelInfo(model).contextWindow}
           fillTick={fillTick}
+          draft={fillText}
           appendTick={appendTick}
           appendText={draft}
           model={model}
@@ -1336,11 +1468,12 @@ export default function App() {
         * frame. Keeping it mounted and hiding it fixes both, the same way the
         * Preview/Code tabs were fixed.
         */}
-      {artifactBlocks.length > 0 && (
+      {artifacts.length > 0 && (
         <div className="artifacts-holder" hidden={!artifactsOpen} aria-hidden={!artifactsOpen}>
           <ArtifactPanel
-            blocks={artifactBlocks}
+            artifacts={artifacts}
             onClose={() => setArtifactsOpen(false)}
+            onDelete={deleteArtifact}
             open={artifactsOpen}
           />
         </div>
@@ -1480,12 +1613,12 @@ export default function App() {
           plan={syncApi.plan}
           syncLabel={
             syncApi.sync === "syncing"
-              ? "Syncing…"
+              ? t("sync.syncing")
               : syncApi.sync === "synced"
-                ? "Up to date"
+                ? t("sync.synced")
                 : syncApi.sync === "offline"
-                  ? "Offline — changes are queued locally"
-                  : "Not synced yet"
+                  ? t("sync.offline")
+                  : t("sync.idle")
           }
           error={syncApi.error}
           onGoogle={syncApi.signInWithGoogle}
@@ -1531,7 +1664,7 @@ export default function App() {
                  * from a network drop, and that cost a whole round of guessing.
                  */
                 const detail = err instanceof Error ? err.message : String(err);
-                showToast(`Memory not saved: ${detail}`);
+                showToast(t("app.memSaveFail", { detail }));
               });
           }}
           onDeleteMemory={(id) => {
@@ -1544,7 +1677,7 @@ export default function App() {
             deleteMemory(session, id).catch((err) => {
               if (gone) setMemories((prev) => [gone, ...prev]);
               const detail = err instanceof Error ? err.message : String(err);
-              showToast(`Memory not removed: ${detail}`);
+              showToast(t("app.memRemoveFail", { detail }));
             });
           }}
           settings={settings}

@@ -1589,6 +1589,43 @@ body {
   border-color: var(--line);
 }
 
+/* The tab is a wrapper now: its name selects, the small × deletes. */
+.artifacts-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 0;
+}
+.artifacts-tab-name {
+  min-width: 0;
+  padding: 5px 2px 5px 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.artifacts-tab-del {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--ink-500);
+  cursor: pointer;
+}
+.artifacts-tab-del:hover,
+.artifacts-tab-del:focus-visible {
+  color: var(--ink-100);
+  background: color-mix(in srgb, var(--ink-100) 10%, transparent);
+}
+
 .artifacts-bar {
   display: flex;
   align-items: center;
@@ -2310,6 +2347,17 @@ body {
 .topbar > .chat-menu ~ * {
   margin-left: 0;
 }
+/*
+ * When Artifacts is present it takes the auto margin instead, so the pair sits
+ * together on the right — Artifacts directly left of ⋯ — rather than Artifacts
+ * stranded next to the drawer button on the left.
+ */
+.topbar > .artifact-btn {
+  margin-left: auto;
+}
+.topbar > .artifact-btn + .chat-menu {
+  margin-left: 0;
+}
 
 .chat-menu-away {
   position: fixed;
@@ -2532,40 +2580,47 @@ body {
   margin-top: 6px;
 }
 /*
- * One pill around the whole row.
- *
- * The clock had a background and the token and cost numbers next to it did
- * not, so a single line of metadata looked like two different kinds of thing
- * crammed together. One background for all of it reads as one fact: how this
- * reply was produced.
+ * A row of pills, not one pill around everything: time, elapsed and words,
+ * tokens, cost each get their own, matching the clock pill (.reply-clock).
  */
 .meta-one {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 6px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.045);
+  gap: 6px;
   font-size: 11px;
   color: var(--ink-500);
   line-height: 1.5;
 }
-.meta-one .msg-clock {
+.meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
+  color: var(--ink-400);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  white-space: nowrap;
 }
-.meta-sep {
-  color: var(--ink-700);
+.meta-pill .tok-dot {
+  opacity: 0.45;
 }
-/* Numbers inside the metadata line should not shout. */
-.meta-one .tok-in,
-.meta-one .tok-out,
-.meta-one .tok-cost {
-  font-size: 11px;
-  color: var(--ink-500);
+.cost-pill {
+  color: var(--ember-soft, var(--ember));
 }
-.meta-one .tok-sep {
-  display: none;
+.meta-pill.msg-clock {
+  opacity: 1;
+}
+.truncated-note {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ember);
 }
 
 /* ======================= usage panel top spacing ======================== */
@@ -2593,6 +2648,20 @@ body {
   .usage-modal {
     margin-top: 48px;
     max-height: calc(100dvh - 60px);
+  }
+}
+/*
+ * The bar is hidden while Usage is open. Dimmed behind the backdrop, its
+ * wordmark and buttons still peeked out above the sheet and read as the panel
+ * being pushed under the bar.
+ */
+.topbar[data-under-sheet] {
+  visibility: hidden;
+}
+@media (max-width: 520px) {
+  .usage-modal {
+    margin-top: max(12px, env(safe-area-inset-top));
+    max-height: calc(100dvh - 24px - env(safe-area-inset-top));
   }
 }
 

@@ -221,7 +221,7 @@ export function Composer({
     setAttachError(null);
     for (const file of Array.from(files)) {
       if (file.size > 8 * 1024 * 1024) {
-        setAttachError(`${file.name} is over 8 MB`);
+        setAttachError(t("composer.tooBig", { name: file.name }));
         continue;
       }
       try {
@@ -261,8 +261,7 @@ export function Composer({
       <div className="composer">
         {blindImages && (
           <div className="attach-warn" role="status">
-            {model?.split("/").pop()} reads text only — the image will not be
-            seen. Attach it to a vision model, or send the text alone.
+            {t("composer.visionWarnFull", { model: model?.split("/").pop() ?? "" })}
           </div>
         )}
         {attachments.length > 0 && (
@@ -276,7 +275,7 @@ export function Composer({
                 <button
                   className="x"
                   onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== a.id))}
-                  aria-label="Remove attachment"
+                  aria-label={t("composer.removeAttachment")}
                 >
                   <IconX size={12} />
                 </button>
@@ -330,12 +329,12 @@ export function Composer({
               <i />
               <i />
             </span>
-            <span className="dictation-label">{dictation.status || "Mendengarkan…"}</span>
+            <span className="dictation-label">{dictation.status || t("composer.listening")}</span>
             {dictation.interim && <em className="dictation-interim">{dictation.interim}</em>}
             {/* A visible way out. Before this the strip could pulse forever with
                 no control that would end it. */}
             <button type="button" className="dictation-stop" onClick={dictation.stop}>
-              Berhenti
+              {t("composer.dictStop")}
             </button>
           </div>
         )}
@@ -381,7 +380,7 @@ export function Composer({
           </button>
           <button
             className="icon-btn"
-            title="Prompt library (⌘/Ctrl+Shift+P)"
+            title={t("composer.libraryTitle")}
             onClick={onOpenLibrary}
           >
             <IconSlash size={16} />
@@ -407,11 +406,11 @@ export function Composer({
               style={{ color: rateLeft.remaining <= 3 ? "var(--ember)" : undefined }}
               title={
                 rateLeft.resetAt
-                  ? `Resets ${new Date(rateLeft.resetAt).toLocaleTimeString()}`
+                  ? t("composer.resets", { time: new Date(rateLeft.resetAt).toLocaleTimeString() })
                   : undefined
               }
             >
-              {rateLeft.remaining} of {rateLeft.limit} left this hour
+              {t("composer.rateLeft", { n: rateLeft.remaining, limit: rateLeft.limit })}
             </span>
           )}
 
@@ -429,7 +428,7 @@ export function Composer({
                 : dictation.supported
                   ? t("composer.dictate")
                   : dictation.mode === "server"
-                    ? "Record and transcribe with your own key"
+                    ? t("composer.dictateServer")
                     : t("composer.noDictation")
             }
             aria-pressed={dictation.listening}
@@ -440,7 +439,7 @@ export function Composer({
           </button>
 
           {busy ? (
-            <button className="send-btn stop" onClick={onStop} title="Stop generating">
+            <button className="send-btn stop" onClick={onStop} title={t("composer.stop")}>
               <IconStop size={15} />
             </button>
           ) : (
@@ -448,7 +447,7 @@ export function Composer({
               className="send-btn"
               onClick={submit}
               disabled={disabled || (!text.trim() && attachments.length === 0)}
-              title="Send"
+              title={t("composer.send")}
             >
               <IconSend size={16} />
             </button>

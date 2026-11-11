@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import {
   artifactKind,
   collectArtifacts,
+  conversationArtifacts,
   looksLikeDocument,
   previewDocument,
 } from "../.test-build/lib/artifact.js";
@@ -39,39 +40,29 @@ const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 /* -------------------------------- grouping ------------------------------- */
 
 {
+  /*
+   * Only previewable documents are artifacts now: scripts, checklists and
+   * one-liners stay in the chat bubble instead of becoming "Snippet 2" tabs.
+   */
   const blocks = [
     { lang: "html", code: "<!doctype html><html><head><title>Chart</title></head></html>" },
     { lang: "python", code: "def fetch_rows():\n    return []" },
-    // a shell one-liner is not a file
-    // a shell one-liner is not a file
     { lang: "bash", code: "npm run dev" },
     { lang: "", code: "x" },
   ];
   const arts = collectArtifacts("m1", blocks);
-  ok("one-liners are dropped", arts.length === 2, String(arts.length));
+  ok("only the page is an artifact", arts.length === 1, String(arts.length));
   ok("the title comes from the page", arts[0].title === "Chart", arts[0].title);
-  ok("the title comes from the function", arts[1].title === "fetch_rows", arts[1].title);
-  ok("ids are unique within a message", new Set(arts.map((a) => a.id)).size === arts.length);
 }
 
 {
-  const arts = collectArtifacts("m2", [
-    { lang: "js", code: "const a = 123456789012345678901234;" },
+  const arts = conversationArtifacts([
+    { lang: "html", code: "<!doctype html><html><body><script>let a = 1</script></body></html>", messageId: "m2" },
+    { lang: "html", code: "<!doctype html><html><body><script>let b = 2</script></body></html>", messageId: "m2" },
   ]);
-  ok("an unnamed block still gets a title", arts[0].title.trim().length > 0);
-  ok("an unnamed block says what it is", /JS|SNIPPET/i.test(arts[0].title), arts[0].title);
-}
-
-{
-  /*
-   * Two unnamed blocks must not both read "Snippet 1" — identical tabs are
-   * impossible to tell apart once there are more than one.
-   */
-  const arts = collectArtifacts("m3", [
-    { lang: "css", code: "body { margin: 0; padding: 0; box-sizing: border-box; }" },
-    { lang: "css", code: "h1 { font-size: 2rem; line-height: 1.2; letter-spacing: -0.02em; }" },
-  ]);
-  ok("unnamed blocks are numbered apart", arts[0].title !== arts[1].title);
+  ok("an unnamed page still gets a title", arts[0].title.trim().length > 0);
+  ok("an unnamed page is not called Snippet", !/snippet/i.test(arts[0].title), arts[0].title);
+  ok("unnamed pages are numbered apart", arts[0].title !== arts[1].title);
 }
 
 /* -------------------------------- preview -------------------------------- */
@@ -113,9 +104,9 @@ const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
       !/sandbox="[^"]*allow-same-origin[^"]*"/.test(panel),
     "same-origin would hand model-written code the app's keys",
   );
-  ok("preview is available only for documents", /active\.kind !== "code"/.test(panel));
+  ok("only previewable documents reach the panel", /isPreviewable\(kind\)/.test(src("src/lib/artifact.ts")));
   ok("the panel can copy", /copyText\(active\.code\)/.test(panel));
-  ok("the panel can download with an extension", /extFor\(active\.lang\)/.test(panel));
+  ok("the panel can download with an extension", /extFor\(active\.lang, active\.kind\)/.test(panel));
 }
 
 {
@@ -178,7 +169,7 @@ const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
    */
   ok("dictation does not pass a function to setDraft", !/setDraft\(\(draft \?/.test(composer));
   ok("dictation reads the live draft", /draftRef\.current/.test(composer));
-  ok("listening is shown", /Mendengarkan/.test(composer));
+  ok("listening is shown", /t\("composer\.listening"\)/.test(composer) && /"composer\.listening": "Mendengarkan…"/.test(src("src/lib/i18n.ts")));
 
   ok("a failed start says why", /InvalidStateError/.test(dict));
   ok("an unsupported browser says so", /tidak punya pengenal suara/.test(dict));

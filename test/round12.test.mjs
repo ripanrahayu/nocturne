@@ -71,7 +71,7 @@ const STORE = {
 
 {
   const app = src("src/App.tsx");
-  ok("a failed save says why", /Memory not saved: \$\{detail\}/.test(app));
+  ok("a failed save says why", /Memory not saved: \$\{detail\}|app\.memSaveFail/.test(app));
 }
 
 /* ================================ mic ==================================== */
@@ -225,13 +225,16 @@ const riverReply = (text) => async (href) => {
     /m\.stopReason === "max_tokens" \|\| m\.stopReason === "length"/.test(app),
   );
   /*
-   * The nudge is now built inline in the two interface languages, and it is
-   * sent as a system aside rather than as a user turn — a Continue that added
-   * a user bubble looked like a new question and restarted the answer.
+   * The nudge moved to src/lib/continuation.ts and is now a hidden user turn:
+   * a trailing assistant message (prefill) only works on Anthropic, and the
+   * OpenAI-style models answered it with nothing, which made Continue look
+   * dead. It still never becomes a bubble.
    */
   ok(
     "continuing tells the model not to repeat",
-    /Jangan mengulang bagian yang sudah ditulis|Do not repeat what was already written/.test(app),
+    /Jangan mengulang teks yang sudah ada|Do not repeat text that is already there/.test(
+      src("src/lib/continuation.ts"),
+    ),
   );
   ok("the nudge is not a user turn", !/send\(t\("reply\.continuePrompt"/.test(app));
 }

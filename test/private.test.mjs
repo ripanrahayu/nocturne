@@ -53,7 +53,7 @@ ok(
   /\{!privateMode && signupReady && \(/.test(switchGuard),
   "a stranger could still create an account in Supabase",
 );
-ok("the switch is what the slice actually saw", /Create one/.test(switchDoor), switchDoor.slice(0, 60));
+ok("the switch is what the slice actually saw", /Create one|acct\.createOne/.test(switchDoor), switchDoor.slice(0, 60));
 
 /*
  * The switch is only hidden. A script can still call the handler, so the

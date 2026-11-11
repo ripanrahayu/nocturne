@@ -48,7 +48,7 @@ export function AccountModal({
 
   const submit = async () => {
     if (!mail.trim() || pass.length < 6) {
-      setMessage("Enter an email and a password of at least 6 characters.");
+      setMessage(t("acct.needBoth"));
       return;
     }
     setBusy(true);
@@ -60,10 +60,10 @@ export function AccountModal({
       } else {
         const ok = await onSignUp(mail.trim(), pass);
         if (ok) onClose();
-        else setMessage("Check your inbox to confirm the account, then sign in.");
+        else setMessage(t("acct.checkInbox"));
       }
     } catch (err) {
-      setMessage(err instanceof Error ? err.message : "Something went wrong.");
+      setMessage(err instanceof Error ? err.message : t("error.generic"));
     } finally {
       setBusy(false);
     }
@@ -74,7 +74,7 @@ export function AccountModal({
       <div className="modal" role="dialog" aria-modal="true" style={{ maxWidth: 470 }}>
         <div className="modal-head">
           <div className="modal-title">{email ? t("app.account") : t("app.signIn")}</div>
-          <button className="icon-btn" onClick={onClose} aria-label="Close">
+          <button className="icon-btn" onClick={onClose} aria-label={t("app.close")}>
             <IconX size={17} />
           </button>
         </div>
@@ -82,14 +82,11 @@ export function AccountModal({
         <div className="modal-body">
           {!configured ? (
             <div className="hint" style={{ lineHeight: 1.65 }}>
-              Sync is not configured. To switch it on, create a free Supabase
-              project, run <code>supabase/schema.sql</code> in its SQL editor, then
-              paste the project URL and anon key at the top of{" "}
+              {t("acct.noSync1")} <code>supabase/schema.sql</code> {t("acct.noSync2")}{" "}
               <code>src/lib/supabase.ts</code>.
               <br />
               <br />
-              Everything keeps working without this — chats just stay on this
-              device.
+              {t("acct.noSync3")}
             </div>
           ) : email ? (
             <>
@@ -114,8 +111,8 @@ export function AccountModal({
                   <span className="hint">
                     {plan.tier === "pro"
                       ? plan.until
-                        ? `until ${new Date(plan.until).toLocaleDateString()}`
-                        : "no expiry"
+                        ? t("acct.until", { date: new Date(plan.until).toLocaleDateString() })
+                        : t("acct.noExpiry")
                       : t("acct.syncedChats")}
                   </span>
                 </div>
@@ -145,13 +142,13 @@ export function AccountModal({
                 onClick={onGoogle}
                 style={{ width: "100%", justifyContent: "center", marginBottom: 14 }}
               >
-                Continue with Google
+                {t("login.google")}
               </button>
               <div
                 className="hint"
                 style={{ textAlign: "center", margin: "10px 0 14px", letterSpacing: "0.08em" }}
               >
-                OR
+                {t("acct.or")}
               </div>
 
               <div className="field">
@@ -162,7 +159,7 @@ export function AccountModal({
                   autoComplete="email"
                   value={mail}
                   onChange={(e) => setMail(e.target.value)}
-                  placeholder="you@example.com"
+                  placeholder={t("login.emailPlaceholder")}
                 />
               </div>
               <div className="field">
@@ -174,7 +171,7 @@ export function AccountModal({
                   value={pass}
                   onChange={(e) => setPass(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && void submit()}
-                  placeholder="at least 6 characters"
+                  placeholder={t("acct.passPlaceholder")}
                 />
               </div>
 
@@ -190,28 +187,28 @@ export function AccountModal({
                 disabled={busy}
                 style={{ width: "100%", justifyContent: "center" }}
               >
-                {busy ? "Working…" : mode === "signin" ? "Sign in" : "Create account"}
+                {busy ? t("acct.working") : mode === "signin" ? t("app.signIn") : t("login.createAccount")}
               </button>
 
               <div className="hint" style={{ textAlign: "center", marginTop: 12 }}>
                 {mode === "signin" ? (
                   <>
-                    No account?{" "}
+                    {t("acct.noAccountQ")}{" "}
                     <button className="link" onClick={() => setMode("signup")}>
-                      Create one
+                      {t("acct.createOne")}
                     </button>
                   </>
                 ) : (
                   <>
-                    Already have one?{" "}
+                    {t("acct.haveOne")}{" "}
                     <button className="link" onClick={() => setMode("signin")}>
-                      Sign in
+                      {t("app.signIn")}
                     </button>
                   </>
                 )}
               </div>
               <div className="hint" style={{ textAlign: "center", marginTop: 10 }}>
-                Signing in is optional — without it, everything stays on this device.
+                {t("acct.optional")}
               </div>
             </>
           )}
