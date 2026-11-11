@@ -113,22 +113,90 @@ export function toBase64(text: string): string {
  * Write index.html at the repository root: creates it, or updates it when it
  * already exists (the contents API needs the current blob sha for that).
  */
-export async function pushIndexHtml(token: string, fullName: string, html: string, message: string) {
-  const path = `/repos/${fullName.split("/").map(encodeURIComponent).join("/")}/contents/index.html`;
+export function pushIndexHtml(token: string, fullName: string, html: string, message: string, branch?: string) {
+  return pushFile(token, fullName, { path: "index.html", content: html, message, branch });
+}
+
+function repoPath(fullName: string): string {
+  return `/repos/${fullName.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+export async function listBranches(token: string, fullName: string): Promise<string[]> {
+  const out = await gh<{ name: string }[]>(token, `${repoPath(fullName)}/branches?per_page=100`);
+  return (out ?? []).map((b) => b.name);
+}
+
+export function getRepo(token: string, fullName: string) {
+  return gh<GitHubRepo>(token, repoPath(fullName));
+}
+
+/** A safe repo-relative path: no leading slash, no "." or ".." segments, collapsed slashes. "" when invalid. */
+export function normalizePath(input: string): string {
+  const parts = input
+    .trim()
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((p) => p.trim())
+    .filter((p) => p && p !== ".");
+  if (parts.length === 0 || parts.includes("..")) return "";
+  return parts.join("/");
+}
+
+export interface PushFileOptions {
+  path: string;
+  content: string;
+  message: string;
+  /** omitted: the default branch (which also creates it in an empty repository) */
+  branch?: string;
+}
+
+/**
+ * Create or update one file. Updating needs the current blob sha, read from
+ * the same branch that is about to be written.
+ */
+export async function pushFile(token: string, fullName: string, opts: PushFileOptions) {
+  const clean = normalizePath(opts.path);
+  if (!clean) throw new GitHubError(t("gh.errPath"), 0);
+  const url = `${repoPath(fullName)}/contents/${clean.split("/").map(encodeURIComponent).join("/")}`;
   let sha: string | undefined;
   try {
-    sha = (await gh<{ sha?: string }>(token, path)).sha;
+    const probe = opts.branch ? `${url}?ref=${encodeURIComponent(opts.branch)}` : url;
+    sha = (await gh<{ sha?: string }>(token, probe)).sha;
   } catch (err) {
     // 404 is the normal "no file yet"; an empty new repo answers 404 too.
     if (!(err instanceof GitHubError) || err.status !== 404) throw err;
   }
   const out = await gh<{ content?: { html_url?: string }; commit?: { html_url?: string } }>(
     token,
-    path,
-    { method: "PUT", body: JSON.stringify({ message, content: toBase64(html), ...(sha ? { sha } : {}) }) },
+    url,
+    {
+      method: "PUT",
+      body: JSON.stringify({
+        message: opts.message,
+        content: toBase64(opts.content),
+        ...(sha ? { sha } : {}),
+        ...(opts.branch ? { branch: opts.branch } : {}),
+      }),
+    },
     t("gh.errPush"),
   );
-  return { fileUrl: out?.content?.html_url ?? null, commitUrl: out?.commit?.html_url ?? null };
+  return { path: clean, fileUrl: out?.content?.html_url ?? null, commitUrl: out?.commit?.html_url ?? null };
+}
+
+const DEFAULT_NAMES: Record<string, string> = {
+  html: "index.html", htm: "index.html", svg: "image.svg", python: "main.py", py: "main.py",
+  javascript: "index.js", js: "index.js", jsx: "App.jsx", typescript: "index.ts", ts: "index.ts", tsx: "App.tsx",
+  css: "styles.css", json: "data.json", md: "README.md", markdown: "README.md",
+  sh: "script.sh", bash: "script.sh", shell: "script.sh", zsh: "script.sh", sql: "query.sql",
+  yaml: "config.yml", yml: "config.yml", go: "main.go", rust: "main.rs", rs: "main.rs", java: "Main.java",
+};
+
+/** Default path for a fenced block: a filename comment on line 1 wins over the language. */
+export function suggestFileName(lang: string, code: string): string {
+  const first = (code.split(/\r?\n/, 1)[0] ?? "").trim();
+  const m = /^(?:\/\/|#|--|\/\*|<!--)\s*(?:file(?:name)?\s*:\s*)?([\w@./-]+\.[A-Za-z][A-Za-z0-9]{0,7})\s*(?:\*\/|-->)?$/i.exec(first);
+  const named = m ? normalizePath(m[1]) : "";
+  return named || DEFAULT_NAMES[(lang || "").toLowerCase()] || "snippet.txt";
 }
 
 /** A valid repository name from an artifact title ("Kalkulator Sederhana" → "kalkulator-sederhana"). */

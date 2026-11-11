@@ -1,6 +1,8 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "./i18n";
 import { tokenize } from "./highlight";
+import { usePush } from "./pushContext";
+import { GitHubMark } from "../components/GitHubConnect";
 
 /**
  * A deliberately small markdown renderer — no dependencies, tuned for chat output.
@@ -197,6 +199,7 @@ function renderTable(rows: string[], key: string): ReactNode {
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false);
+  const push = usePush();
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(
@@ -225,9 +228,21 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
     <div className="code-wrap">
       <div className="code-bar">
         <span className="code-lang">{lang || "text"}</span>
-        <button className="code-copy" onClick={copy} aria-label={copied ? t("reply.copied") : t("reply.copy")}>
-          {copied ? t("reply.copied") : t("reply.copy")}
-        </button>
+        <span className="code-actions">
+          {push && (
+            <button
+              className="code-copy code-push"
+              onClick={() => push.onPush({ content: code, lang })}
+              aria-label={t("gh.pushCode")}
+              title={t("gh.pushCode")}
+            >
+              <GitHubMark size={12} /> {t("gh.pushShort")}
+            </button>
+          )}
+          <button className="code-copy" onClick={copy} aria-label={copied ? t("reply.copied") : t("reply.copy")}>
+            {copied ? t("reply.copied") : t("reply.copy")}
+          </button>
+        </span>
       </div>
       <pre className="code-block">
         <code>
