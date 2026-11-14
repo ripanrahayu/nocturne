@@ -370,21 +370,6 @@ export function Composer({
             accept="image/*,.txt,.md,.json,.js,.jsx,.ts,.tsx,.py,.c,.cpp,.h,.hpp,.cs,.go,.rs,.java,.kt,.rb,.php,.sh,.sql,.yml,.yaml,.toml,.html,.css,.xml,.csv,.log"
             onChange={(e) => addFiles(e.target.files)}
           />
-          <button
-            className="icon-btn"
-            title={t("composer.attach")}
-            onClick={() => fileRef.current?.click()}
-            disabled={busy}
-          >
-            <IconPaperclip size={16} />
-          </button>
-          <button
-            className="icon-btn"
-            title={t("composer.libraryTitle")}
-            onClick={onOpenLibrary}
-          >
-            <IconSlash size={16} />
-          </button>
           {/*
             * The token counter and "Enter to send" used to sit here, and on a
             * phone they wrapped onto two lines next to the send button. Nobody
@@ -419,6 +404,27 @@ export function Composer({
               {t("composer.longInput")}
             </span>
           )}
+
+          {/*
+            * Attach and the prompt library sit with the other actions on the
+            * right: the model label owns the left of the row on its own, so
+            * what you can press is all under one thumb.
+            */}
+          <button
+            className="icon-btn"
+            title={t("composer.attach")}
+            onClick={() => fileRef.current?.click()}
+            disabled={busy}
+          >
+            <IconPaperclip size={16} />
+          </button>
+          <button
+            className="icon-btn"
+            title={t("composer.libraryTitle")}
+            onClick={onOpenLibrary}
+          >
+            <IconSlash size={16} />
+          </button>
 
           <button
             className={`icon-btn mic-btn${dictation.listening ? " live" : ""}`}

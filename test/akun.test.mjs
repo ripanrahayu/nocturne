@@ -35,14 +35,18 @@ const t = await boot({
 });
 const doc = t.dom.window.document;
 const ls = t.dom.window.localStorage;
-const titles = () => [...doc.querySelectorAll(".conv-title")].map((e) => e.textContent);
+const titles = () => [...doc.querySelectorAll(".dash-row-title")].map((e) => e.textContent);
 const btn = (sel, text) => [...doc.querySelectorAll(sel)].find((b) => b.textContent?.trim() === text);
 
 async function signIn(email, password) {
   await t.signIn(email, password, 1200);
 }
 async function signOut() {
-  t.click(doc.querySelector(".account-btn"));
+  const tabBtn = [...doc.querySelectorAll(".tabbar-btn")].find((b) => /Settings|Pengaturan/.test(b.textContent));
+  t.click(tabBtn);
+  await t.wait(200);
+  const row = [...doc.querySelectorAll(".settings-row")].find((b) => /Account|Akun/.test(b.textContent));
+  t.click(row);
   await t.wait(200);
   t.click(btn(".modal .btn", "Sign out"));
   await t.wait(600);
@@ -118,8 +122,11 @@ ok("no react errors", t.errors.length === 0, t.errors.slice(0, 2).join(" | "));
     storage: { conversations: [], presets: [], currentId: null, settings: { providerId: "openai", keys: { openai: "sk-x" } } },
   });
   const sd = S.dom.window.document;
-  const gear = [...sd.querySelectorAll(".foot-btn")].find((b) => /Settings|Pengaturan/.test(b.textContent));
-  S.click(gear);
+  const tabBtn = [...sd.querySelectorAll(".tabbar-btn")].find((b) => /Settings|Pengaturan/.test(b.textContent));
+  S.click(tabBtn);
+  await S.wait(150);
+  const provRow = [...sd.querySelectorAll(".settings-row")].find((b) => /Provider|Penyedia/.test(b.textContent));
+  S.click(provRow);
   await S.wait(150);
   const key = sd.querySelector('.modal .secret-input input[type="password"]');
   ok("the provider API key has an eye button", !!key?.parentElement?.querySelector(".secret-toggle"));

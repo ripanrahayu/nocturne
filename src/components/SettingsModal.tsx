@@ -37,6 +37,8 @@ interface Props {
   onWipe: () => void;
   /** The model the open conversation uses, for model-specific warnings. */
   activeModel?: string;
+  /** Which section to show first — the Settings tab's rows deep-link here. */
+  initialTab?: Tab;
   /** Null when signed out: memory needs an account to sync across devices. */
   memories: Memory[];
   onAddMemory: (text: string) => void;
@@ -44,7 +46,8 @@ interface Props {
   signedIn: boolean;
 }
 
-type Tab = "provider" | "generation" | "appearance" | "memory" | "data";
+export type SettingsTab = "provider" | "generation" | "appearance" | "memory" | "data";
+type Tab = SettingsTab;
 
 export function SettingsModal({
   settings,
@@ -58,6 +61,7 @@ export function SettingsModal({
   onAddMemory,
   onDeleteMemory,
   signedIn,
+  initialTab,
 }: Props) {
   const [memoryDraft, setMemoryDraft] = useState("");
   /*
@@ -74,7 +78,10 @@ export function SettingsModal({
   const recorderOk = recordingSupported();
   /* Only drives the confirmation label on the reset button. */
   const [engineReset, setEngineReset] = useState(false);
-  const [tab, setTab] = useState<Tab>("provider");
+  const [tab, setTab] = useState<Tab>(initialTab ?? "provider");
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
   const [fontSize, setFontSize] = useState<FontSize>(getFontSize());
   const [rate, setRate] = useState<SpeechRate>(getSpeechRate());
   const [voiceURI, setVoice] = useState<string | null>(getVoiceURI());
@@ -630,6 +637,14 @@ export function SettingsModal({
               <div className="field">
                 <label>{t("set.maxTokens")}</label>
                 <div className="range-row">
+                  <button
+                    type="button"
+                    className="range-step"
+                    aria-label="−"
+                    onClick={() => onChange({ maxTokens: Math.max(256, settings.maxTokens - 256) })}
+                  >
+                    −
+                  </button>
                   <input
                     type="range"
                     min={256}
@@ -638,6 +653,14 @@ export function SettingsModal({
                     value={settings.maxTokens}
                     onChange={(e) => onChange({ maxTokens: Number(e.target.value) })}
                   />
+                  <button
+                    type="button"
+                    className="range-step"
+                    aria-label="+"
+                    onClick={() => onChange({ maxTokens: Math.min(32000, settings.maxTokens + 256) })}
+                  >
+                    +
+                  </button>
                   <span className="range-val">{settings.maxTokens}</span>
                 </div>
               </div>

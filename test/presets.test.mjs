@@ -4,9 +4,12 @@ const t = await boot({ respond: streamReply(["ok"]) });
 const { ok, wait, click, type, text } = t;
 await wait(200);
 
-/* open the library from the sidebar footer */
-const libBtn = t.byText(".foot-btn", "Prompt library");
-ok("sidebar has prompt library entry", !!libBtn);
+/* open the library from the dashboard shortcuts */
+const dashTab = [...t.dom.window.document.querySelectorAll(".tabbar-btn")].find((b) => /Dashboard/.test(b.textContent));
+click(dashTab);
+await wait(300);
+const libBtn = t.byText(".home-nav-btn", "Prompt library");
+ok("dashboard has prompt library entry", !!libBtn);
 click(libBtn);
 await wait(200);
 ok("library modal opened", text().includes("Prompt library"));
@@ -50,7 +53,10 @@ const composer = document.querySelector(".composer textarea");
 ok("preset reached the composer at all", !!composer && composer.value.length > 0, JSON.stringify(composer?.value ?? null));
 ok("composer filled from preset", composer.value.includes("Review this TypeScript code"), composer.value.slice(0, 80));
 ok("composer interpolated second var", composer.value.includes("const x = 1;"));
-ok("library closed after insert", !text().includes("Prompt library") || !document.querySelector(".scrim"));
+ok(
+  "library closed after insert",
+  ![...document.querySelectorAll(".modal .modal-title")].some((e) => e.textContent === "Prompt library"),
+);
 
 /* send and confirm usage count bumped */
 click(document.querySelector(".send-btn"));

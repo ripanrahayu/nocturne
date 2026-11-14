@@ -39,7 +39,7 @@ const SEED = {
   const big = d.querySelector(".home-new");
   ok("the big button is Chat baru", /Chat baru/.test(big?.textContent ?? ""));
   const nav = [...d.querySelectorAll(".home-nav-btn")].map((b) => b.textContent.trim());
-  ok("three shortcuts under it", nav.join("|") === "Pustaka prompt|Pengaturan|Pemakaian", nav.join("|"));
+  ok("three shortcuts under it", nav.join("|") === "Pustaka prompt|Billing|Pemakaian", nav.join("|"));
   ok("no chat name or status on the dashboard", !d.querySelector(".topbar-chat") && !d.querySelector(".topbar-status"));
 }
 
@@ -65,10 +65,10 @@ async function homeBoot() {
   t.click(d.querySelector(".topbar-wordmark"));
   await t.wait(100);
   ok("tapping the logo goes back home", !!d.querySelector(".home"));
-  const sidebarRow = [...d.querySelectorAll(".conv-title")].find((e) => e.textContent === "Rencana liburan");
-  t.click(sidebarRow?.closest("button, [role=button], .conv") ?? sidebarRow);
+  const dashRow = [...d.querySelectorAll(".dash-row-title")].find((e) => e.textContent === "Rencana liburan");
+  t.click(dashRow?.closest("button, [role=button], .dash-row") ?? dashRow);
   await t.wait(150);
-  ok("picking a chat in the sidebar leaves home", !d.querySelector(".home"));
+  ok("picking a chat in the dashboard history leaves home", !d.querySelector(".home"));
 }
 {
   const { t, d } = await homeBoot();
@@ -80,6 +80,16 @@ async function homeBoot() {
   const { t, d } = await homeBoot();
   t.click([...d.querySelectorAll(".home-nav-btn")][1]);
   await t.wait(150);
+  ok("Billing is a placeholder for now", (d.querySelector(".toast")?.textContent ?? "").includes("Billing belum dibuka"));
+}
+{
+  const { t, d } = await homeBoot();
+  const tabBtn = [...d.querySelectorAll(".tabbar-btn")].find((b) => /Pengaturan/.test(b.textContent));
+  t.click(tabBtn);
+  await t.wait(150);
+  const row = [...d.querySelectorAll(".settings-row")].find((b) => /Penyedia/.test(b.textContent));
+  t.click(row);
+  await t.wait(150);
   ok("Pengaturan opens settings", !!d.querySelector(".modal .tabs"));
 }
 {
@@ -87,7 +97,7 @@ async function homeBoot() {
   t.click([...d.querySelectorAll(".home-nav-btn")][2]);
   await t.wait(150);
   ok("Pemakaian opens usage", !!d.querySelector(".usage-modal"));
-  ok("and the top bar still hides under it", d.querySelector(".topbar")?.hasAttribute("data-under-sheet"));
+  ok("and the tab bar is still there under it", !!d.querySelector(".tabbar"));
 }
 
 /* ------------------------- top bar: name and status ----------------------- */
