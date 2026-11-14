@@ -112,7 +112,9 @@ export async function fetchModels(source: ModelSource, signal?: AbortSignal): Pr
   if (!target) return { ids: [], error: null };
 
   try {
-    const res = await fetch(target.url, { headers: target.headers, signal });
+    // A model list is an answer about one account's key — for River it is
+    // also the allowlist's answer. No cache layer may keep a copy of it.
+    const res = await fetch(target.url, { headers: target.headers, signal, cache: "no-store" });
     if (!res.ok) {
       if (res.status === 401 || res.status === 403) {
         return { ids: [], error: "unauthorized" };
