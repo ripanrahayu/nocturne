@@ -130,6 +130,15 @@ export interface Settings {
   providerId: ProviderId;
   keys: Partial<Record<ProviderId, string>>;
   /**
+   * Whether this account has ever picked a provider for itself.
+   *
+   * Optional so settings written before per-account storage stay valid. The
+   * store infers it once on load: an account that inherited or saved settings
+   * has chosen; a brand-new account has not, and is asked to pick instead of
+   * silently landing on whatever the device used last.
+   */
+  providerChosen?: boolean;
+  /**
    * Speech-to-text settings, kept apart from the chat provider on purpose.
    *
    * Optional so that settings written before dictation existed stay valid:

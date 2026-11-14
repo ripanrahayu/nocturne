@@ -15,6 +15,7 @@ import {
 } from "../lib/voice";
 import type { ProviderId, Settings } from "../lib/types";
 import { PROVIDERS } from "../lib/providers";
+import { probeRiverAccess } from "../lib/riverAccess";
 import {
   TRANSCRIPTION_PROVIDERS,
   recordingSupported,
@@ -89,6 +90,21 @@ export function SettingsModal({
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [probeMsg, setProbeMsg] = useState<string | null>(null);
   const provider = PROVIDERS[settings.providerId];
+  /*
+   * River is owner-only: the server refuses anyone off the allowlist, so the
+   * picker asks first and disables the option instead of letting someone
+   * select a provider that can only fail. Locked until the probe says yes.
+   */
+  const [riverAllowed, setRiverAllowed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void probeRiverAccess().then((r) => {
+      if (alive) setRiverAllowed(r === "allowed");
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const probeModels = async () => {
     setProbeMsg(t("model.refreshing"));
@@ -178,11 +194,14 @@ export function SettingsModal({
                 <select
                   className="select"
                   value={settings.providerId}
-                  onChange={(e) => onChange({ providerId: e.target.value as ProviderId })}
+                  onChange={(e) =>
+                    onChange({ providerId: e.target.value as ProviderId, providerChosen: true })
+                  }
                 >
                   {Object.values(PROVIDERS).map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <option key={p.id} value={p.id} disabled={p.id === "river" && !riverAllowed}>
                       {p.id === "ollama" || p.id === "custom" ? t(`prov.${p.id}`) : p.label}
+                      {p.id === "river" && !riverAllowed ? ` — ${t("set.riverOwnerOnly")}` : ""}
                     </option>
                   ))}
                 </select>
@@ -190,6 +209,9 @@ export function SettingsModal({
                   {t("set.endpoint")} <code>{provider.baseUrl || t("set.setBelow")}</code> · {t("set.protocol")}{" "}
                   <code>{provider.protocol}</code>
                 </div>
+                {settings.providerChosen === false && (
+                  <div className="hint">{t("set.pickProvider")}</div>
+                )}
               </div>
 
               {(provider.id === "custom" || provider.id === "ollama") && (

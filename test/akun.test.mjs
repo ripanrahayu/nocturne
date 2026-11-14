@@ -70,13 +70,25 @@ const leaked = [...mock.db.conversations.values()].filter((r) => r.owner === tes
 ok("no owner chat was pushed into the tester's account", leaked.length === 0, leaked.map((r) => r.conversation_id).join(","));
 ok("the tester's sync still runs", mock.log.filter((l) => l.startsWith("POST /rest/v1/conversations")).length >= pushesBefore);
 
-/* 4. Storage is per account, settings stay with the device. */
+/* 4. Storage is per account — and so are settings, since the PR #6 rework. */
 ok("each account has its own storage key", !!ls.getItem(`nocturne.store.v1.u.${ownerId}`) && !!ls.getItem(`nocturne.store.v1.u.${testerId}`));
 const ownerLocal = JSON.parse(ls.getItem(`nocturne.store.v1.u.${ownerId}`) || "{}");
 ok("the owner's local copy holds only owner chats", (ownerLocal.conversations ?? []).every((c) => !/^tst-/.test(c.id)));
 const signedOut = JSON.parse(ls.getItem("nocturne.store.v1") || "{}");
 ok("the signed-out scope holds no account's chats", !(signedOut.conversations ?? []).some((c) => /^(own|tst)-/.test(c.id)));
-ok("device settings survive the account switch", JSON.parse(ls.getItem("nocturne.settings.v1") || "{}")?.keys?.anthropic === "sk-device");
+/*
+ * The seeded key was device-wide when this boot started. The owner, as the
+ * first account in after the update, claims it and keeps it. The tester
+ * must not inherit it: a shared key (or a River selection spending the
+ * owner's test balance) under a second account is exactly the leak
+ * per-account settings exist to close.
+ */
+const ownerSettings = JSON.parse(ls.getItem(`nocturne.settings.v1.u.${ownerId}`) || "{}");
+ok("the first account keeps the device key", ownerSettings?.keys?.anthropic === "sk-device", JSON.stringify(ownerSettings?.keys ?? {}));
+const testerSettings = JSON.parse(ls.getItem(`nocturne.settings.v1.u.${testerId}`) || "{}");
+const testerBlob = JSON.parse(ls.getItem(`nocturne.store.v1.u.${testerId}`) || "{}");
+ok("the second account does not inherit the key", !testerSettings?.keys?.anthropic && !testerBlob?.settings?.keys?.anthropic, JSON.stringify(testerSettings?.keys ?? {}));
+ok("the second account starts on the default provider", (testerSettings?.providerId ?? testerBlob?.settings?.providerId ?? "anthropic") === "anthropic", String(testerSettings?.providerId ?? testerBlob?.settings?.providerId));
 
 /* 5. Back to the owner: their chats return, the tester's do not. */
 await signOut();

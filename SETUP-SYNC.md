@@ -149,8 +149,13 @@ never uploaded. A database leak cannot expose a provider key. This is
 intentional — do not "improve" it by syncing keys without encrypting them
 client-side first.
 
+Keys and settings are stored per account on the device: a second account on
+the same browser does not inherit the first account's provider or keys. The
+first account to sign in after the per-account update keeps the settings the
+device already had; later accounts start from the defaults.
+
 Also local-only: your selected provider, model, temperature, and font size.
-Those are device preferences, not data.
+Those are per-account device preferences, not data.
 
 
 ---

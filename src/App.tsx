@@ -159,6 +159,23 @@ export default function App() {
 
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 820);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /*
+   * A signed-in account that has never picked a provider is asked to, once:
+   * its settings start empty, so without the prompt it would sit on a
+   * keyless default and every send would fail — or, before settings were
+   * per-account, on whatever provider (and keys) the previous account on
+   * this browser used. Accounts that carried settings in are never
+   * prompted; they chose long ago. Once per account per page load, so
+   * closing the prompt is respected until the next visit.
+   */
+  const providerPromptedFor = useRef<string | null>(null);
+  useEffect(() => {
+    const owner = store.storeRaw.owner ?? null;
+    if (!owner || settings.providerChosen !== false) return;
+    if (providerPromptedFor.current === owner) return;
+    providerPromptedFor.current = owner;
+    setSettingsOpen(true);
+  }, [store.storeRaw.owner, settings.providerChosen]);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [draft, setDraft] = useState("");
   // Bumped whenever an outside source fills the composer, so it can take focus.

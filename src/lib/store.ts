@@ -100,15 +100,26 @@ const DELETED_KEY = "nocturne.deleted.v1";
  * Everything used to live under one key, so signing out and in as someone else
  * showed the first account's chats — and the next sync pushed them into the
  * second account. Now each user id has its own key; the plain key is the
- * signed-out/local scope. Settings (keys, theme, limits) stay device-wide in
- * their own key: they belong to the device, not to a chat history.
+ * signed-out/local scope.
+ *
+ * Settings live under their own per-account key too. They used to stay
+ * device-wide on purpose, but that leaked the other way: a second account on
+ * the same browser inherited the first account's provider and API keys — and
+ * its River selection, which spends a shared test balance. Keys belong to the
+ * account that pasted them, not to the device.
  */
 const SETTINGS_KEY = "nocturne.settings.v1";
 /** Set once the pre-isolation data has been handed to an account. */
 const CLAIMED_KEY = "nocturne.store.claimed.v1";
+/** Set once the device-wide settings have been handed to an account. */
+const SETTINGS_CLAIMED_KEY = "nocturne.settings.claimed.v1";
 
 export function storeKeyFor(owner: string | null | undefined): string {
   return owner ? `${STORE_KEY}.u.${owner}` : STORE_KEY;
+}
+
+export function settingsKeyFor(owner: string | null | undefined): string {
+  return owner ? `${SETTINGS_KEY}.u.${owner}` : SETTINGS_KEY;
 }
 
 function deletedKeyFor(owner: string | null | undefined): string {
@@ -160,14 +171,47 @@ function claimLegacy(owner: string): any {
   return legacy;
 }
 
+/**
+ * Settings saved before they were per-account have no owner either. The first
+ * account to sign in on this device after the update takes the local scope's
+ * settings — the device's usual user keeps their keys — and every later
+ * account starts from the defaults instead of inheriting someone else's
+ * provider and keys. The local scope keeps its own copy either way, like the
+ * store claim above leaves a settings-only local store.
+ */
+function claimLegacySettings(owner: string): any {
+  if (window.localStorage.getItem(SETTINGS_CLAIMED_KEY)) return null;
+  window.localStorage.setItem(SETTINGS_CLAIMED_KEY, owner);
+  const legacy = readJson(SETTINGS_KEY) ?? readJson(STORE_KEY)?.settings ?? null;
+  if (!legacy) return null;
+  window.localStorage.setItem(settingsKeyFor(owner), JSON.stringify(legacy));
+  return legacy;
+}
+
 function load(owner: string | null): Store {
   try {
     let parsed = readJson(storeKeyFor(owner));
     if (!parsed && owner) parsed = claimLegacy(owner);
-    const settings: Settings = {
-      ...DEFAULT_SETTINGS,
-      ...(readJson(SETTINGS_KEY) ?? parsed?.settings ?? readJson(STORE_KEY)?.settings ?? {}),
-    };
+    /*
+     * Settings come from the account's own key. For a signed-in account the
+     * device-wide key is only read through the one-time claim, never as a
+     * live fallback — a fallback would hand every later account the first
+     * account's keys again. The settings embedded in the store blob are not
+     * a fallback either: persist() writes the whole store for whichever
+     * account is active, so an older blob's copy is a snapshot of the
+     * device settings at that moment, not of that account's own.
+     */
+    const ownSettings = owner
+      ? (readJson(settingsKeyFor(owner)) ?? claimLegacySettings(owner) ?? null)
+      : (readJson(SETTINGS_KEY) ?? parsed?.settings ?? readJson(STORE_KEY)?.settings ?? null);
+    const settings: Settings = { ...DEFAULT_SETTINGS, ...(ownSettings ?? {}) };
+    /*
+     * An account with saved settings has picked a provider at some point; one
+     * with none has not. Inferring it once makes the distinction durable, so
+     * a fresh account can be asked to choose while everyone else is left
+     * alone. persist() saves the flag, so this runs only until then.
+     */
+    if (settings.providerChosen === undefined) settings.providerChosen = ownSettings != null;
     /*
      * The old default was 4096, a quarter of what the proxy allows. Replies
      * stopped mid-code-block for everyone who never opened Settings, so a
@@ -178,7 +222,7 @@ function load(owner: string | null): Store {
         settings.maxTokens = DEFAULT_SETTINGS.maxTokens;
         // Written back at once: load() can run twice (StrictMode), and the
         // second run must see the lifted value, not the flag alone.
-        window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+        window.localStorage.setItem(settingsKeyFor(owner), JSON.stringify(settings));
         if (parsed) window.localStorage.setItem(storeKeyFor(owner), JSON.stringify({ ...parsed, settings }));
       }
       window.localStorage.setItem(MAX_TOKENS_MIGRATED, "1");
@@ -203,7 +247,7 @@ function load(owner: string | null): Store {
 function persist(store: Store): void {
   const owner = store.owner ?? null;
   try {
-    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(store.settings));
+    window.localStorage.setItem(settingsKeyFor(owner), JSON.stringify(store.settings));
   } catch {
     /* quota — the store write below reports nothing either */
   }
