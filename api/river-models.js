@@ -50,11 +50,24 @@ export default async function handler(req, res) {
   }
   if (!user || !user.id) return json(res, 401, { error: "unauthorized" });
 
-  const allowList = String(process.env.RIVER_ALLOWED_EMAILS || "")
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-  if (allowList.length && !allowList.includes(String(user.email || "").toLowerCase())) {
+  /*
+   * The same list the chat proxy enforces, resolved the same way:
+   * RIVER_ALLOWED_EMAILS, or the app's owner list when that is unset. An
+   * empty result refuses everyone. This check used to read only
+   * RIVER_ALLOWED_EMAILS and skip itself when the variable was unset, so
+   * on a server where the list lives in VITE_OWNER_EMAILS the endpoint
+   * answered any signed-in account while the chat proxy beside it stayed
+   * shut — and the provider picker, which asks this endpoint, offered
+   * River to accounts the chat proxy then refused.
+   */
+  const list = (v) =>
+    String(v || "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+  const explicit = list(process.env.RIVER_ALLOWED_EMAILS);
+  const allowList = explicit.length ? explicit : list(process.env.VITE_OWNER_EMAILS || process.env.OWNER_EMAILS);
+  if (!allowList.includes(String(user.email || "").toLowerCase())) {
     // Same answer as the chat proxy: the private test balance is not public.
     return json(res, 403, { error: "not_allowed" });
   }
