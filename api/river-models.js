@@ -28,10 +28,6 @@ function json(res, status, body) {
 export default async function handler(req, res) {
   if (req.method !== "GET") return json(res, 405, { error: "method_not_allowed" });
 
-  if (cache.body && Date.now() - cache.at < CACHE_MS) {
-    return json(res, cache.status, cache.body);
-  }
-
   const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
   const anonKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
   const riverKey = process.env.RIVER_API_KEY;
@@ -61,6 +57,15 @@ export default async function handler(req, res) {
   if (allowList.length && !allowList.includes(String(user.email || "").toLowerCase())) {
     // Same answer as the chat proxy: the private test balance is not public.
     return json(res, 403, { error: "not_allowed" });
+  }
+
+  /*
+   * The cache is only read once the guards above have passed. It used to be
+   * checked first, which let a warm cache answer a signed-out or unlisted
+   * caller with the very list the guards exist to withhold.
+   */
+  if (cache.body && Date.now() - cache.at < CACHE_MS) {
+    return json(res, cache.status, cache.body);
   }
 
   try {
