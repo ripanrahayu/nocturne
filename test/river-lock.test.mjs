@@ -31,8 +31,11 @@ function providerSelect(doc) {
 async function openSettings(t) {
   const doc = t.dom.window.document;
   if (!providerSelect(doc)) {
-    const gear = [...doc.querySelectorAll(".foot-btn")].find((b) => /Settings|Pengaturan/.test(b.textContent));
-    if (gear) t.click(gear);
+    const tabBtn = [...doc.querySelectorAll(".tabbar-btn")].find((b) => /Settings|Pengaturan/.test(b.textContent));
+    if (tabBtn) t.click(tabBtn);
+    await t.wait(300);
+    const row = [...doc.querySelectorAll(".settings-row")].find((b) => /Provider|Penyedia/.test(b.textContent));
+    if (row) t.click(row);
     await t.wait(300);
   }
   await t.wait(900); // the allowlist probe resolves

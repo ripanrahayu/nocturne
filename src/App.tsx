@@ -1,5 +1,4 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Sidebar } from "./components/Sidebar";
 import { Composer } from "./components/Composer";
 import { MessageView } from "./components/MessageView";
 import { SettingsModal } from "./components/SettingsModal";
@@ -15,8 +14,8 @@ import {
   IconCopy,
   IconDownload,
   IconFolder,
+  IconChevron,
   IconGear,
-  IconMenu,
   IconMore,
   IconPencil,
   IconPin,
@@ -61,6 +60,11 @@ import {
 import { ArtifactPanel } from "./components/ArtifactPanel";
 import { TopbarStatus } from "./components/TopbarStatus";
 import { HomeDashboard } from "./components/HomeDashboard";
+import { TabBar, type TabId } from "./components/TabBar";
+import { SettingsHome } from "./components/SettingsHome";
+import { ArtifactsHome, type ArtifactEntry } from "./components/ArtifactsHome";
+import { GitHubMark } from "./components/GitHubConnect";
+import { loadGitHub } from "./lib/githubToken";
 
 /**
  * "9 Nov 2026" for the divider above each day of messages, in the interface
@@ -157,8 +161,8 @@ export default function App() {
   const narrow = useNarrow();
   const { conversation, settings, thread, saved: savedMessages } = store;
 
-  const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 820);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<"provider" | "generation" | "appearance" | "memory" | "data">("provider");
   /*
    * A signed-in account that has never picked a provider is asked to, once:
    * its settings start empty, so without the prompt it would sit on a
@@ -230,19 +234,20 @@ export default function App() {
   const [usageOpen, setUsageOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   /*
-   * The home dashboard: the first screen after signing in, once per tab, and
-   * whenever the logo in the top bar is tapped. Picking or starting a chat
-   * leaves it.
+   * The bottom tabs replaced the sidebar. The Dashboard is the first screen
+   * after signing in, once per browser tab; after that the app reopens on
+   * the chat you were in. Picking or starting a chat leaves the Dashboard.
    */
-  const [homeOpen, setHomeOpen] = useState(() => {
+  const [tab, setTab] = useState<TabId>(() => {
     try {
-      return !window.sessionStorage.getItem(HOME_SEEN_KEY);
+      return !window.sessionStorage.getItem(HOME_SEEN_KEY) ? "dashboard" : "chat";
     } catch {
-      return true;
+      return "dashboard";
     }
   });
+  const homeOpen = tab === "dashboard";
   const leaveHome = useCallback(() => {
-    setHomeOpen(false);
+    setTab("chat");
     try {
       window.sessionStorage.setItem(HOME_SEEN_KEY, "1");
     } catch {
@@ -958,15 +963,6 @@ export default function App() {
     location.reload();
   };
 
-  const totalUsage = store.conversations.reduce(
-    (acc, c) => ({
-      inputTokens: acc.inputTokens + c.usage.inputTokens,
-      outputTokens: acc.outputTokens + c.usage.outputTokens,
-      costUsd: acc.costUsd + c.usage.costUsd,
-    }),
-    { inputTokens: 0, outputTokens: 0, costUsd: 0 },
-  );
-
   const activeSysPrompt = conversation?.systemPrompt ?? "";
   const hasKey = !provider.needsKey || Boolean(settings.keys[settings.providerId]?.trim());
   const lastAssistantId = [...thread].reverse().find((m) => m.role === "assistant")?.id;
@@ -1120,6 +1116,21 @@ export default function App() {
       ),
     [artifactBlocks, conversation?.id, dismissedArtifacts],
   );
+  /* Every artifact in every chat, for the Artifacts tab's global list. */
+  const artifactEntries = useMemo<ArtifactEntry[]>(() => {
+    const out: ArtifactEntry[] = [];
+    for (const c of store.conversations) {
+      const blocks = Object.values(c.messages)
+        .filter((m) => m.role === "assistant" && !m.error)
+        .flatMap((m) => extractCodeBlocks(m.content).map((b) => ({ ...b, messageId: m.id })))
+        .filter((b) => b.code.trim().length >= 12);
+      for (const a of conversationArtifacts(blocks, new Set(dismissedArtifacts[c.id] ?? []))) {
+        out.push({ artifact: a, chatId: c.id, chatTitle: c.title });
+      }
+    }
+    return out;
+  }, [store.conversations, dismissedArtifacts]);
+
   const deleteArtifact = useCallback(
     (id: string) => {
       if (!conversation) return;
@@ -1153,7 +1164,7 @@ export default function App() {
     if (id !== homeUser.current) {
       homeUser.current = id;
       firstSyncDone.current = false;
-      if (id) setHomeOpen(true);
+      if (id) setTab("dashboard");
     }
   }, [syncApi.session?.user.id]);
   if (syncApi.sync === "synced" || syncApi.sync === "offline" || syncApi.sync === "error") {
@@ -1181,50 +1192,27 @@ export default function App() {
     return <PrivateNotice />;
   }
 
+  const ghConn = loadGitHub(currentUserId());
+
   return (
     <div className="app">
-      <Sidebar
-        conversations={store.conversations}
-        currentId={store.currentId}
-        collapsed={!sidebarOpen}
-        totalUsage={totalUsage}
-        onNew={() => {
-          newChat();
-          if (window.innerWidth <= 820) setSidebarOpen(false);
-        }}
-        onSelect={(id) => {
-          store.selectConversation(id);
-          leaveHome();
-          if (window.innerWidth <= 820) setSidebarOpen(false);
-        }}
-        onDelete={(id) => store.deleteConversation(id, model)}
-        onRename={store.renameConversation}
-        onTogglePin={store.togglePin}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenPresets={() => setLibraryOpen(true)}
-        onOpenUsage={() => setUsageOpen(true)}
-        onOpenAbout={() => setAboutOpen(true)}
-        onOpenAccount={() => setAccountOpen(true)}
-        accountEmail={syncApi.session?.user.email ?? null}
-        presetCount={store.presets.length}
-      />
-      {sidebarOpen && window.innerWidth <= 820 && (
-        <div className="sidebar-backdrop" onClick={() => setSidebarOpen(false)} />
-      )}
-
       <main className="main">
+        {tab === "chat" && (
         <div className="topbar" data-under-sheet={usageOpen || undefined}>
           <button
-            className="icon-btn"
-            onClick={() => setSidebarOpen((v) => !v)}
-            title={t("app.toggleSidebar")}
+            className="icon-btn back-btn"
+            onClick={() => setTab("dashboard")}
+            title={t("home.back")}
+            aria-label={t("home.back")}
           >
-            <IconMenu size={18} />
+            <IconChevron size={18} />
           </button>
           {/*
             * No new-chat button here.
             *
-            * The sidebar already has "Chat baru" as its first row, and this app
+            * No new-chat button here.
+            *
+            * The Dashboard and the Obrolan tab both start chats, and this app
             * opens on a phone where the top bar is the scarcest space there is.
             * Two controls for one action made the row look crowded and pushed
             * Artifacts towards the middle.
@@ -1238,7 +1226,7 @@ export default function App() {
               className="topbar-wordmark"
               aria-label={`Nocturne — ${t("home.back")}`}
               title={t("home.back")}
-              onClick={() => setHomeOpen(true)}
+              onClick={() => setTab("dashboard")}
             >
               <span className="topbar-mark" aria-hidden="true">N</span>
               <span className="topbar-name">Nocturne</span>
@@ -1389,9 +1377,10 @@ export default function App() {
             )}
           </div>
         </div>
+        )}
 
-        {/* Hidden, not unmounted, behind the dashboard: a half-typed draft survives. */}
-        <div className="workspace" hidden={homeOpen}>
+        {/* Hidden, not unmounted, behind the other tabs: a half-typed draft survives. */}
+        <div className="workspace" hidden={tab !== "chat"}>
         <div className="scroller" ref={scrollRef}>
           {thread.length === 0 ? (
             <div className="empty">
@@ -1492,6 +1481,17 @@ export default function App() {
           )}
         </div>
 
+        <div className="gh-bar">
+          <GitHubMark size={15} />
+          <span className="gh-bar-text">
+            {t("dash.githubBar")}
+            {ghConn?.login ? ` · @${ghConn.login}` : ""}
+          </span>
+          <button className="gh-bar-btn" onClick={() => setAccountOpen(true)}>
+            {ghConn ? t("app.account") : t("dash.githubConnect")}
+          </button>
+        </div>
+
         <Composer
           onOpenModel={() => setModelSheetOpen(true)}
           modelLabel={modelInfo(model).short ?? modelInfo(model).label}
@@ -1513,14 +1513,46 @@ export default function App() {
           rateLeft={rateLeft}
         />
         </div>
-        {homeOpen && (
+        {tab === "dashboard" && (
           <HomeDashboard
             email={syncApi.session?.user.email ?? null}
             loading={!firstSyncDone.current}
             onNewChat={newChat}
             onLibrary={() => setLibraryOpen(true)}
-            onSettings={() => setSettingsOpen(true)}
+            onBilling={() => showToast(t("dash.billingSoon"))}
             onUsage={() => setUsageOpen(true)}
+            conversations={store.conversations}
+            runningId={busy ? store.currentId : null}
+            onSelectChat={(id) => {
+              store.selectConversation(id);
+              leaveHome();
+            }}
+            onDeleteChat={(id) => store.deleteConversation(id, model)}
+            onTogglePin={store.togglePin}
+            onRenameChat={store.renameConversation}
+          />
+        )}
+        {tab === "artifacts" && (
+          <ArtifactsHome
+            entries={artifactEntries}
+            onOpen={(e) => {
+              store.selectConversation(e.chatId);
+              leaveHome();
+              setArtifactsOpen(true);
+            }}
+          />
+        )}
+        {tab === "settings" && (
+          <SettingsHome
+            email={syncApi.session?.user.email ?? null}
+            onOpenAccount={() => setAccountOpen(true)}
+            onOpenSettings={(next) => {
+              setSettingsTab(next);
+              setSettingsOpen(true);
+            }}
+            onOpenLibrary={() => setLibraryOpen(true)}
+            onOpenUsage={() => setUsageOpen(true)}
+            onOpenAbout={() => setAboutOpen(true)}
           />
         )}
       </main>
@@ -1746,6 +1778,7 @@ export default function App() {
             });
           }}
           settings={settings}
+          initialTab={settingsTab}
           activeModel={conversation?.model}
           onChange={(patch) => {
             // Switching provider must move the conversation onto a model that
@@ -1769,6 +1802,14 @@ export default function App() {
           onWipe={wipe}
         />
       )}
+
+      <TabBar
+        tab={tab}
+        onTab={(next) => {
+          if (next === "chat") newChat();
+          else setTab(next);
+        }}
+      />
 
       {toast && <Toast text={toast} />}
     </div>

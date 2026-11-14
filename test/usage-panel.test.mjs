@@ -48,9 +48,12 @@ globalThis.fetch = async (url, init) => {
 };
 w.fetch = globalThis.fetch;
 
-// Open it from the sidebar.
-const usageBtn = [...w.document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Usage");
-ok("sidebar has a Usage button", !!usageBtn);
+// Open it from the dashboard shortcuts.
+const dashTab = [...w.document.querySelectorAll(".tabbar-btn")].find((b) => /Dashboard/.test(b.textContent));
+t.click(dashTab);
+await t.wait(300);
+const usageBtn = [...w.document.querySelectorAll(".home-nav-btn")].find((b) => b.textContent.trim() === "Usage");
+ok("dashboard has a Usage button", !!usageBtn);
 t.click(usageBtn);
 await t.wait(900);
 

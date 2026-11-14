@@ -67,7 +67,7 @@ async function consume(intent, hash) {
 
 /* -------------------------- account panel: connect ------------------------ */
 async function openAccount(t) {
-  t.click(t.dom.window.document.querySelector(".account-btn"));
+  t.click(t.dom.window.document.querySelector(".gh-bar-btn"));
   await t.wait(250);
 }
 {

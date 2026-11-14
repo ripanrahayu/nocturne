@@ -61,24 +61,33 @@ await wait(400);
 const w = t.dom.window;
 const doc = w.document;
 
-const titles = () => [...doc.querySelectorAll(".conv-title")].map((e) => e.textContent);
+const titles = () => [...doc.querySelectorAll(".dash-row-title")].map((e) => e.textContent);
+const goDashboard = async () => {
+  click([...doc.querySelectorAll(".tabbar-btn")].find((b) => /Dashboard/.test(b.textContent)));
+  await wait(300);
+};
 
 /* ------------------- 1. a new chat must appear -------------------------- */
 
+await goDashboard();
 ok("the seed conversations are listed", titles().length === 5, String(titles().length));
 
-click(doc.querySelector(".new-chat-btn"));
+click(doc.querySelector(".home-new"));
 await wait(400);
+await goDashboard();
 
 const afterNew = titles();
-ok("a new chat appears in the sidebar", afterNew.length === 6, `${afterNew.length}: ${afterNew.join(" | ")}`);
+ok("a new chat appears in the dashboard list", afterNew.length === 6, `${afterNew.length}: ${afterNew.join(" | ")}`);
 ok("it is listed first", /New chat/.test(afterNew[0] ?? ""), afterNew[0]);
 
-// Send in it, which is what the reporter did.
+// Open it again and send in it, which is what the reporter did.
+click(doc.querySelector(".dash-row-main"));
+await wait(300);
 const composedTa = doc.querySelector(".composer textarea");
 t.type("Hiii");
 click(doc.querySelector(".composer .send-btn"));
 await wait(1800);
+await goDashboard();
 
 const afterSend = titles();
 ok(
@@ -93,8 +102,8 @@ ok(
 w.confirm = () => true;
 
 const before = titles().length;
-const isHi = (el) => /^Hi( \(\d+\))?$/.test((el.querySelector(".conv-title")?.textContent ?? "").trim());
-const row = [...doc.querySelectorAll(".conv-row")].find(isHi);
+const isHi = (el) => /^Hi( \(\d+\))?$/.test((el.querySelector(".dash-row-title")?.textContent ?? "").trim());
+const row = [...doc.querySelectorAll(".dash-row")].find(isHi);
 const delBtn = [...(row?.querySelectorAll("button") ?? [])].find(
   (b) => b.getAttribute("title") === "Delete",
 );
@@ -117,7 +126,7 @@ ok("one click asks once", n === 1, `${n} prompts: ${confirms.join(" / ")}`);
 
 // Both duplicates in the seed carried the same title, so delete the other one
 // too and confirm nothing comes back.
-const secondHi = [...doc.querySelectorAll(".conv-row")].find(isHi);
+const secondHi = [...doc.querySelectorAll(".dash-row")].find(isHi);
 if (secondHi) {
   const btn2 = [...secondHi.querySelectorAll("button")].find((b) => b.getAttribute("title") === "Delete");
   btn2?.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));

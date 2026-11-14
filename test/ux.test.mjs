@@ -81,10 +81,15 @@ w.alert = () => {
   alerted = true;
 };
 
-const aboutBtn = [...doc.querySelectorAll(".foot-btn")].find((b) =>
-  /About/i.test(b.textContent ?? ""),
+const settingsTabBtn = [...doc.querySelectorAll(".tabbar-btn")].find((b) =>
+  /Settings|Pengaturan/.test(b.textContent ?? ""),
 );
-ok("About is in the sidebar", !!aboutBtn);
+t.click(settingsTabBtn);
+await t.wait(300);
+const aboutBtn = [...doc.querySelectorAll(".settings-row")].find((b) =>
+  /About|Tentang/i.test(b.textContent ?? ""),
+);
+ok("About is in the settings tab", !!aboutBtn);
 
 t.click(aboutBtn);
 await t.wait(400);

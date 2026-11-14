@@ -41,7 +41,7 @@ await wait(300);
 // No session yet — sign in through the front door.
 await t.signIn("kovak@test.dev", "rahasia123", 900);
 
-const titles = [...document.querySelectorAll(".conv-title")].map((e) => e.textContent);
+const titles = [...document.querySelectorAll(".dash-row-title")].map((e) => e.textContent);
 ok("remote conversation arrived after sign in", titles.includes("Ditulis di laptop"), titles.join(" | "));
 
 ok("no react errors", t.errors.length === 0, t.errors.slice(0, 2).join(" | "));

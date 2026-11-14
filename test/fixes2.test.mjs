@@ -166,12 +166,15 @@ if (uniqueTitle) {
 
 /* -------------------------- chat search -------------------------------- */
 
-const search = doc.querySelector(".conv-search input");
-ok("the sidebar has a search box", !!search);
+const dashTab2 = [...doc.querySelectorAll(".tabbar-btn")].find((b) => /Dashboard/.test(b.textContent));
+t.click(dashTab2);
+await t.wait(300);
+const search = doc.querySelector(".dash-search input");
+ok("the dashboard has a search box", !!search);
 
 t.setInput(search, "architecture");
 await t.wait(400);
-const visibleTitles = [...doc.querySelectorAll(".conv-item .conv-title, .conv-item")].map(
+const visibleTitles = [...doc.querySelectorAll(".dash-row-title")].map(
   (e) => e.textContent ?? "",
 );
 ok(
@@ -182,7 +185,7 @@ ok(
 
 t.setInput(search, "zzzznotathing");
 await t.wait(400);
-ok("an empty result says so", !!doc.querySelector(".conv-empty"));
+ok("an empty result says so", !!doc.querySelector(".dash-empty"));
 
 /* ------------------------ code copy button ----------------------------- */
 

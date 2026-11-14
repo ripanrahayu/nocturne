@@ -101,8 +101,11 @@ async function scenario({ refuseDelete = false } = {}) {
   await t.wait(400);
 
   const doc = t.dom.window.document;
-  const row = [...doc.querySelectorAll(".conv-row")].find((el) =>
-    /^Hi \(2\)$/.test((el.querySelector(".conv-title")?.textContent ?? "").trim()),
+  const dashTab = [...doc.querySelectorAll(".tabbar-btn")].find((b) => /Dashboard/.test(b.textContent));
+  t.click(dashTab);
+  await t.wait(300);
+  const row = [...doc.querySelectorAll(".dash-row")].find((el) =>
+    /^Hi \(2\)$/.test((el.querySelector(".dash-row-title")?.textContent ?? "").trim()),
   );
   const del = [...(row?.querySelectorAll("button") ?? [])].find(
     (b) => b.getAttribute("title") === "Delete",
@@ -114,7 +117,7 @@ async function scenario({ refuseDelete = false } = {}) {
 }
 
 const titlesOf = (doc) =>
-  [...doc.querySelectorAll(".conv-title")].map((e) => e.textContent.trim());
+  [...doc.querySelectorAll(".dash-row-title")].map((e) => e.textContent.trim());
 
 /* ------------------------- the delete reaches the server ------------------ */
 
