@@ -25,6 +25,9 @@ export async function probeRiverAccess(): Promise<RiverAccess> {
     const session = await ensureFresh(stored);
     if (session?.access_token) {
       const res = await fetch("/api/river-models", {
+        // The answer is this account's permission, not a document: no
+        // cache layer may keep a copy of it.
+        cache: "no-store",
         headers: { authorization: `Bearer ${session.access_token}` },
       });
       if (res.ok) result = "allowed";
