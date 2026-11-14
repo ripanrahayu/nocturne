@@ -110,6 +110,30 @@ globalThis.fetch = async (url, init = {}) => {
   ok("the cache still serves allowed users", res.statusCode === 200, `got ${res.statusCode}`);
 }
 
+/* ------- the allowlist is resolved like the chat proxy's, or nobody ----- */
+
+{
+  // The production shape: the list lives in VITE_OWNER_EMAILS, not in
+  // RIVER_ALLOWED_EMAILS. This endpoint used to read only the latter, find
+  // it empty, and let every signed-in account through — the picker then
+  // offered River to accounts the chat proxy refused.
+  delete process.env.RIVER_ALLOWED_EMAILS;
+  process.env.VITE_OWNER_EMAILS = "owner@test.dev";
+  const stranger = mockRes();
+  await handler(mockReq({ auth: "Bearer bad-token" }), stranger);
+  ok("the owner-list fallback still refuses strangers", stranger.statusCode === 403, `got ${stranger.statusCode}`);
+  const owner = mockRes();
+  await handler(mockReq({ auth: "Bearer good-token" }), owner);
+  ok("and still serves the owner", owner.statusCode === 200, `got ${owner.statusCode}`);
+}
+{
+  // No list configured anywhere: refuse everyone, like the chat proxy.
+  delete process.env.VITE_OWNER_EMAILS;
+  const res = mockRes();
+  await handler(mockReq({ auth: "Bearer good-token" }), res);
+  ok("with no list at all, even the owner is refused", res.statusCode === 403, `got ${res.statusCode}`);
+}
+
 let failed = 0;
 for (const c of checks) {
   if (!c.pass) failed++;
