@@ -163,5 +163,20 @@ async function goChat(t, d) {
   ok("no react errors", t.errors.length === 0, t.errors.slice(0, 2).join(" | "));
 }
 
+/* ------------------------- splash: the animated mark ----------------------- */
+{
+  const mock = createSupabaseMock();
+  mock.seedUser("ripan@test.dev", "rahasia123");
+  const t = await boot({ login: true, path: "/masuk", home: true, respond: streamReply(["ok"]), route: mock.route.bind(mock), lang: "id" });
+  const d = t.dom.window.document;
+  await t.signIn("ripan@test.dev", "rahasia123", 300);
+  ok("the splash covers the sign-in hop with the animated mark", !!d.querySelector(".splash .splash-mark"));
+  const css = (await import("node:fs")).readFileSync(new URL("../src/refresh.css", import.meta.url), "utf8");
+  ok("the mark drops in from above", /@keyframes splash-drop/.test(css) && /translateY\(-38px\)/.test(css));
+  await t.wait(2200);
+  ok("and the splash lifts once the dashboard has settled", !d.querySelector(".splash"));
+  ok("no react errors", t.errors.length === 0, t.errors.slice(0, 2).join(" | "));
+}
+
 console.log(`\nhome: ${pass}/${pass + fail.length} passed`);
 process.exit(fail.length ? 1 : 0);
