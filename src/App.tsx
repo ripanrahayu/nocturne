@@ -61,6 +61,7 @@ import { ArtifactPanel } from "./components/ArtifactPanel";
 import { TopbarStatus } from "./components/TopbarStatus";
 import { HomeDashboard } from "./components/HomeDashboard";
 import { TabBar, type TabId } from "./components/TabBar";
+import { Splash } from "./components/Splash";
 import { ChatListHome } from "./components/ChatListHome";
 import { SettingsHome } from "./components/SettingsHome";
 import { ArtifactsHome, type ArtifactEntry } from "./components/ArtifactsHome";
@@ -1212,30 +1213,80 @@ export default function App() {
   }
 
   /*
+   * The boot splash (owner's ask: the logo must animate on refresh and
+   * through the sign-in → dashboard hop, like other AI webs — not a plain
+   * blank). It starts up on mount, comes back whenever a (different)
+   * account signs in, and lifts once the screen underneath has settled —
+   * for a signed-in account that means the first sync landed — and the
+   * drop-in has had its minimum moment to read as an animation.
+   */
+  const [splash, setSplash] = useState<"up" | "leaving" | "gone">("up");
+  const splashShownAt = useRef(Date.now());
+  const splashUser = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const id = syncApi.session?.user.id ?? null;
+    if (splashUser.current === undefined) {
+      splashUser.current = id;
+      return;
+    }
+    if (id && id !== splashUser.current) {
+      splashShownAt.current = Date.now();
+      setSplash("up");
+    }
+    splashUser.current = id;
+  }, [syncApi.session?.user.id]);
+  // A boolean, deliberately: keying the timers on the session object would
+  // restart them every time sync rebuilds it, and the splash would never lift.
+  const splashSettled = syncApi.session ? firstSyncDone.current : true;
+  useEffect(() => {
+    if (splash !== "up" || !splashSettled) return;
+    const wait = Math.max(0, 850 - (Date.now() - splashShownAt.current));
+    const a = window.setTimeout(() => setSplash("leaving"), wait);
+    return () => window.clearTimeout(a);
+  }, [splash, splashSettled]);
+  // Separate effect: scheduling both steps in one effect lets the first
+  // step's state change cancel the second step's timer via cleanup.
+  useEffect(() => {
+    if (splash !== "leaving") return;
+    const b = window.setTimeout(() => setSplash("gone"), 380);
+    return () => window.clearTimeout(b);
+  }, [splash]);
+  const splashEl = splash !== "gone" ? <Splash leaving={splash === "leaving"} /> : null;
+
+  /*
    * No session, no app. There is no "continue without an account" door any
    * more: every chat belongs to a signed-in account.
    */
   if (!syncApi.session) {
     return (
-      <SignedOut
-        route={authRoute.route}
-        navigate={authRoute.navigate}
-        syncApi={syncApi}
-        privateMode={privateMode}
-      />
+      <>
+        {splashEl}
+        <SignedOut
+          route={authRoute.route}
+          navigate={authRoute.navigate}
+          syncApi={syncApi}
+          privateMode={privateMode}
+        />
+      </>
     );
   }
 
   // A signed-in account that is not the owner is turned away rather than
   // handed the owner's balance.
   if (privateMode && syncApi.session && !isOwnerEmail(syncApi.session.user.email)) {
-    return <PrivateNotice />;
+    return (
+      <>
+        {splashEl}
+        <PrivateNotice />
+      </>
+    );
   }
 
   const ghConn = loadGitHub(currentUserId());
 
   return (
     <div className="app">
+      {splashEl}
       <main className="main">
         {tab === "chat" && chatOpen && (
         <div className="topbar" data-under-sheet={usageOpen || undefined}>
