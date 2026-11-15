@@ -6,6 +6,7 @@ import { tokenize } from "../lib/highlight";
 import { IconCheck, IconCopy, IconDownload, IconTrash, IconX } from "./Icons";
 import { GitHubMark } from "./GitHubConnect";
 import { GitHubPushDialog } from "./GitHubPushDialog";
+import type { ChatRepoBinding } from "../lib/github";
 
 interface Props {
   /** previewable artifacts of the conversation, already de-duplicated */
@@ -14,6 +15,8 @@ interface Props {
   onDelete: (id: string) => void;
   /** Hidden rather than unmounted when closed; see the comment in App. */
   open?: boolean;
+  /** the chat's bound GitHub project: artifact pushes open on it */
+  pushInitial?: ChatRepoBinding | null;
 }
 
 /**
@@ -24,7 +27,7 @@ interface Props {
  * App leaves the reply that is still streaming out of `artifacts`, so a
  * half-written document never mounts and reloads on every token.
  */
-export function ArtifactPanel({ artifacts, onClose, onDelete, open = true }: Props) {
+export function ArtifactPanel({ artifacts, onClose, onDelete, open = true, pushInitial }: Props) {
   const [selected, setSelected] = useState<string | null>(artifacts[0]?.id ?? null);
   /* Per artifact, so switching tabs does not drag one tab's view onto another. */
   const [modes, setModes] = useState<Record<string, "preview" | "code">>({});
@@ -186,6 +189,7 @@ export function ArtifactPanel({ artifacts, onClose, onDelete, open = true }: Pro
           content={previewDocument(pushing)}
           defaultPath="index.html"
           onClose={() => setPushing(null)}
+          initial={pushInitial}
         />
       )}
     </aside>

@@ -9,6 +9,7 @@ import {
   pushFile,
   repoNameFrom,
   useGitHub,
+  type ChatRepoBinding,
   type GitHubRepo,
 } from "../lib/github";
 import { currentUserId } from "../lib/supabase";
@@ -22,6 +23,8 @@ interface Props {
   /** where it lands unless the user edits the path: index.html, snippet.py, … */
   defaultPath: string;
   onClose: () => void;
+  /** the chat's bound project, if any: the dialog opens on it */
+  initial?: ChatRepoBinding | null;
 }
 
 type Result =
@@ -33,10 +36,10 @@ type Result =
  * reply: into a new repository named after it, or into one the user already
  * has, at the path and (for existing repos) the branch they pick.
  */
-export function GitHubPushDialog({ title, content, defaultPath, onClose }: Props) {
+export function GitHubPushDialog({ title, content, defaultPath, onClose, initial }: Props) {
   const userId = currentUserId();
   const gh = useGitHub(userId);
-  const [target, setTarget] = useState<"new" | "existing">("new");
+  const [target, setTarget] = useState<"new" | "existing">(initial ? "existing" : "new");
   const [name, setName] = useState(() => repoNameFrom(title));
   const [isPrivate, setIsPrivate] = useState(false);
   const [repos, setRepos] = useState<GitHubRepo[] | null>(null);
@@ -58,7 +61,13 @@ export function GitHubPushDialog({ title, content, defaultPath, onClose }: Props
       .then((list) => {
         if (!live) return;
         setRepos(list);
-        if (list[0]) setChosen((c) => c || list[0].full_name);
+        if (list[0]) {
+          setChosen((c) =>
+            c || (initial && list.some((r) => r.full_name === initial.fullName)
+              ? initial.fullName
+              : list[0].full_name),
+          );
+        }
       })
       .catch((err) => {
         if (!live) return;
@@ -83,7 +92,14 @@ export function GitHubPushDialog({ title, content, defaultPath, onClose }: Props
       .then((list) => {
         if (!live) return;
         setBranches(list);
-        setBranch(list.includes(repo.default_branch) ? repo.default_branch : (list[0] ?? ""));
+        const preferred = initial && chosen === initial.fullName ? initial.branch : null;
+        setBranch(
+          preferred && list.includes(preferred)
+            ? preferred
+            : list.includes(repo.default_branch)
+              ? repo.default_branch
+              : (list[0] ?? ""),
+        );
       })
       .catch(() => {
         if (!live) return;

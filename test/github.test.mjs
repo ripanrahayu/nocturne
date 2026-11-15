@@ -308,5 +308,52 @@ const decodePut = (calls) => {
   ok("the reply pushes as a markdown file", d.querySelector("#gh-path")?.value === "skrip-halo.md", d.querySelector("#gh-path")?.value);
 }
 
+/* ------------- stage 3.1: bind a project (repo + branch) to the chat ----- */
+{
+  const seed = {
+    currentId: "c1",
+    presets: [],
+    settings: { providerId: "anthropic", keys: { anthropic: "k" } },
+    conversations: [{
+      id: "c1", title: "Skrip Halo", createdAt: 1, updatedAt: 1, pinned: false, model: "m", systemPrompt: "",
+      usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+      headId: "a1",
+      messages: {
+        q1: { id: "q1", role: "user", content: "buat skrip python", createdAt: 1, parentId: null },
+        a1: { id: "a1", role: "assistant", content: "Ini skripnya:\n\n```python\nprint('halo')\n```", createdAt: 2, parentId: "q1" },
+      },
+    }],
+  };
+  const repo = (name) => ({ full_name: `octo/${name}`, name, html_url: `https://github.com/octo/${name}`, private: true, default_branch: "main", permissions: { push: true } });
+  const t = await boot({ session: SESSION, storage: seed, respond: streamReply(["ok"]), route: quietSupabase(async (href) => {
+    if (href === "https://api.github.com/user") return json({ login: "octo" });
+    if (href.startsWith("https://api.github.com/user/repos?")) return json([repo("site"), repo("blog")]);
+    if (href.includes("/repos/octo/blog/branches")) return json([{ name: "main" }, { name: "dev" }]);
+    if (href.includes("/branches")) return json([{ name: "main" }]);
+    return null;
+  }) });
+  setToken(t, JSON.stringify({ token: "gho_live", login: "octo", connectedAt: 1 }));
+  await t.wait(700);
+  const d = t.dom.window.document;
+  const barBtn = () => [...d.querySelectorAll(".gh-bar .gh-bar-btn")].find((b) => /project/.test(b.textContent));
+  ok("the bar offers binding a project", !!barBtn());
+  t.click(barBtn());
+  await t.wait(250);
+  ok("the project picker lists the repositories", d.querySelector("#ghp-repo option")?.value === "octo/site");
+  t.select(d.querySelector("#ghp-repo"), "octo/blog");
+  await t.wait(250);
+  ok("the picker's branches follow the repo", [...d.querySelectorAll("#ghp-branch option")].map((o) => o.value).join() === "main,dev");
+  t.select(d.querySelector("#ghp-branch"), "dev");
+  t.click([...d.querySelectorAll(".gh-push .btn.primary")].find((b) => b.textContent === "Save project"));
+  await t.wait(150);
+  ok("the binding is stored per chat", JSON.parse(t.dom.window.localStorage.getItem("nocturne.ghrepo.v1.u.u1.c1") ?? "null")?.branch === "dev");
+  ok("the bar names the bound repo", (d.querySelector(".gh-bar-text")?.textContent ?? "").includes("blog"));
+  const codePush = [...d.querySelectorAll(".code-bar .code-copy")].find((b) => b.textContent.trim() === "Push");
+  t.click(codePush);
+  await t.wait(300);
+  ok("a push opens on the bound repo", d.querySelector("#gh-repo")?.value === "octo/blog", d.querySelector("#gh-repo")?.value);
+  ok("and on the bound branch", d.querySelector("#gh-branch")?.value === "dev", d.querySelector("#gh-branch")?.value);
+}
+
 console.log(`\ngithub: ${pass}/${pass + fail.length} passed`);
 process.exit(fail.length ? 1 : 0);
