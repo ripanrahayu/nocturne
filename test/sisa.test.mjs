@@ -217,8 +217,8 @@ const seed = (maxTokens = 16000) => ({
     new app.dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
   );
   await app.wait(700);
-  ok("the badge counts previewable artifacts only", app.root.querySelector(".artifact-count")?.textContent === "1",
-    app.root.querySelector(".artifact-count")?.textContent);
+  ok("the badge counts previewable artifacts only", app.root.querySelector(".tabbar-badge")?.textContent === "1",
+    app.root.querySelector(".tabbar-badge")?.textContent);
   const bar = [...app.root.querySelector(".topbar").children].map((e) => e.className);
   const ai = bar.findIndex((c) => /artifact-btn/.test(c));
   ok("Artifacts sits directly left of ⋯", ai >= 0 && /chat-menu/.test(bar[ai + 1] ?? ""), bar.join(" | "));

@@ -116,7 +116,7 @@ const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
     "the panel sits beside the chat, inside the app row",
     app.indexOf('<div className="app">') < app.indexOf("<ArtifactPanel"),
   );
-  ok("the topbar button counts them", /artifact-count/.test(app));
+  ok("the artifact count rides the Artifact tab", /artifactBadge/.test(app));
 }
 
 /* ------------------------------ translation ------------------------------ */

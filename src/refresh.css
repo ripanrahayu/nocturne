@@ -3757,7 +3757,7 @@ body {
   margin-left: -6px;
 }
 
-/* Stage 2.3: Telegram-style badge on the Obrolan tab — ember, white, bold. */
+/* Tab-bar badge — sized to match the back-button badge (ember, white, bold). */
 .tabbar-icon {
   position: relative;
   display: grid;
@@ -3767,15 +3767,15 @@ body {
   position: absolute;
   top: -5px;
   right: -10px;
-  min-width: 17px;
-  height: 17px;
-  padding: 0 5px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
   border-radius: 999px;
   background: var(--ember);
   color: #fff;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
-  line-height: 17px;
+  line-height: 20px;
   text-align: center;
   animation: home-pop 0.25s cubic-bezier(0.22, 0.8, 0.3, 1) both;
 }
@@ -3787,7 +3787,7 @@ body {
   min-width: 20px;
   height: 20px;
   padding: 0 6px;
-  margin-left: -4px;
+  margin-left: -12px;
   border-radius: 999px;
   background: var(--ember);
   color: #fff;

@@ -1282,7 +1282,8 @@ export default function App() {
 
           {/*
             Artifacts keeps its own button because it is the one thing you reach
-            for while reading, and it needs the count visible.
+            for while reading. Its count badge moved to the Artifact tab
+            (owner's call) — the button itself stays badgeless.
           */}
           {artifacts.length > 0 && (
             <button
@@ -1292,7 +1293,6 @@ export default function App() {
               aria-pressed={artifactsOpen}
             >
               <IconArtifact size={17} />
-              <span className="artifact-count">{artifacts.length}</span>
             </button>
           )}
 
@@ -1874,7 +1874,7 @@ export default function App() {
 
       <TabBar
         tab={tab}
-
+        artifactBadge={artifactEntries.length}
         onTab={(next) => {
           if (next === "chat") {
             // The Obrolan tab opens on its root, the chat list — starting a

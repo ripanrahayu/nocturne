@@ -154,7 +154,7 @@ async function goChat(t, d) {
   ok("answer text switches it to Running", /Running/.test(status()) && /s-running/.test(cls()), status());
   ok("the timer keeps counting", /\d+s/.test(status()), status());
   ok("the badge beside the back button counts the agent's messages (seed reply + this one)", d.querySelector(".back-badge")?.textContent === "2", d.querySelector(".back-badge")?.textContent);
-  ok("and there is no badge on the tab bar", !d.querySelector(".tabbar-badge"));
+  ok("and no tab badge in a chat without artifacts", !d.querySelector(".tabbar-badge"));
   ev({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 9 } });
   ctl.close();
   await t.wait(500);

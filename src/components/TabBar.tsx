@@ -16,14 +16,19 @@ const TABS: { id: TabId; icon: ComponentType<{ size?: number }>; labelKey: strin
  * in thumb reach. "Chat" is a place — tapping it opens the chat list; a
  * new conversation starts from the list's own button, not from the tab.
  * (The agent-message counter lives beside the chat's back button, the way
- * the owner's Telegram shows it — not down here.)
+ * the owner's Telegram shows it. The Artifact tab carries the artifact
+ * count instead — moved off the in-chat artifact button at his request,
+ * in the same badge style.)
  */
 export function TabBar({
   tab,
   onTab,
+  artifactBadge = 0,
 }: {
   tab: TabId;
   onTab: (tab: TabId) => void;
+  /** total artifacts across every chat; 0 hides the badge */
+  artifactBadge?: number;
 }) {
   return (
     <nav className="tabbar" aria-label="Nocturne">
@@ -36,6 +41,11 @@ export function TabBar({
         >
           <span className="tabbar-icon">
             <Icon size={21} />
+            {id === "artifacts" && artifactBadge > 0 && (
+              <span className="tabbar-badge" aria-hidden="true">
+                {artifactBadge}
+              </span>
+            )}
           </span>
           <span className="tabbar-label">{t(labelKey)}</span>
         </button>
