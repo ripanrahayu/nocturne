@@ -15,9 +15,10 @@ const TABS: { id: TabId; icon: ComponentType<{ size?: number }>; labelKey: strin
  * The bottom tab bar that replaced the sidebar: four destinations, always
  * in thumb reach. "Chat" is a place — tapping it opens the chat list; a
  * new conversation starts from the list's own button, not from the tab.
- * The chat tab carries a Telegram-style badge counting the conversations
- * currently streaming a reply, so a running answer is visible from
- * anywhere in the app.
+ * The chat tab carries a Telegram-style badge counting agent replies that
+ * finished while the user was elsewhere and have not been opened yet, so
+ * an unread answer is visible from anywhere in the app — and stays visible
+ * until its chat is opened.
  */
 export function TabBar({
   tab,
