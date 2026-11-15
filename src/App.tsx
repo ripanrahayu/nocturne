@@ -1153,39 +1153,20 @@ export default function App() {
   }, [store.conversations, dismissedArtifacts]);
 
   /*
-   * The open conversation is being read: keep its seen marker fresh, so its
-   * replies never count toward the Obrolan badge — including the reply that
-   * finishes while it is on screen (this runs again when busy falls). The
-   * guard matters: without it the effect would patch the store, re-render,
-   * and patch again forever.
+   * The Obrolan tab's badge: a permanent counter of the agent's messages
+   * across every chat. Telegram-style in looks only — the owner asked for
+   * it to stay put and track the agent's message count, so it never
+   * clears on read the way a true unread badge would.
    */
-  useEffect(() => {
-    if (tab !== "chat" || !chatOpen || !store.currentId || busy) return;
-    const conv = store.conversations.find((c) => c.id === store.currentId);
-    if (!conv) return;
-    const newest = pathFromHead(conv).reduce(
-      (mx, m) => (m.role === "assistant" && m.createdAt > mx ? m.createdAt : mx),
-      0,
-    );
-    if ((conv.seenAt ?? 0) < newest) store.markConversationSeen(conv.id);
-  }, [tab, chatOpen, store.currentId, busy, store.conversations]);
-
-  /*
-   * The Obrolan tab's badge, Telegram-style: agent replies that finished
-   * while the user was somewhere else and have not been opened yet. The
-   * conversation currently on screen is being read, so it never counts.
-   */
-  const unreadTotal = useMemo(() => {
+  const agentTotal = useMemo(() => {
     let total = 0;
     for (const c of store.conversations) {
-      if (tab === "chat" && chatOpen && c.id === store.currentId) continue;
-      const seenAt = c.seenAt ?? 0;
       for (const m of pathFromHead(c)) {
-        if (m.role === "assistant" && m.createdAt > seenAt) total++;
+        if (m.role === "assistant") total++;
       }
     }
     return total;
-  }, [store.conversations, store.currentId, tab, chatOpen]);
+  }, [store.conversations]);
 
   const deleteArtifact = useCallback(
     (id: string) => {
@@ -1890,7 +1871,7 @@ export default function App() {
 
       <TabBar
         tab={tab}
-        chatBadge={unreadTotal}
+        chatBadge={agentTotal}
         onTab={(next) => {
           if (next === "chat") {
             // The Obrolan tab opens on its root, the chat list — starting a
