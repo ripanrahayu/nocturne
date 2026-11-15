@@ -153,10 +153,12 @@ async function goChat(t, d) {
   await t.wait(200);
   ok("answer text switches it to Running", /Running/.test(status()) && /s-running/.test(cls()), status());
   ok("the timer keeps counting", /\d+s/.test(status()), status());
+  ok("the Obrolan tab badge counts the running chat", d.querySelector(".tabbar-badge")?.textContent === "1", d.querySelector(".tabbar-badge")?.textContent);
   ev({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 9 } });
   ctl.close();
   await t.wait(500);
   ok("when it finishes it says Selesai", /Selesai/.test(status()) && !/\d+s/.test(status()), status());
+  ok("and the tab badge is gone", !d.querySelector(".tabbar-badge"));
   ok("no react errors", t.errors.length === 0, t.errors.slice(0, 2).join(" | "));
 }
 
