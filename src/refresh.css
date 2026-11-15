@@ -3748,3 +3748,34 @@ body {
     animation: none;
   }
 }
+
+/* Stage 2.3: the chat back button gets a bigger thumb target. */
+.back-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  margin-left: -6px;
+}
+
+/* Stage 2.3: Telegram-style badge on the Obrolan tab — ember, white, bold. */
+.tabbar-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.tabbar-badge {
+  position: absolute;
+  top: -5px;
+  right: -10px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ember);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 17px;
+  text-align: center;
+  animation: home-pop 0.25s cubic-bezier(0.22, 0.8, 0.3, 1) both;
+}

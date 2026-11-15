@@ -14,9 +14,21 @@ const TABS: { id: TabId; icon: ComponentType<{ size?: number }>; labelKey: strin
 /**
  * The bottom tab bar that replaced the sidebar: four destinations, always
  * in thumb reach. "Chat" is a place — tapping it opens the chat list; a
- * new conversation starts from the Dashboard's button, not from the tab.
+ * new conversation starts from the list's own button, not from the tab.
+ * The chat tab carries a Telegram-style badge counting the conversations
+ * currently streaming a reply, so a running answer is visible from
+ * anywhere in the app.
  */
-export function TabBar({ tab, onTab }: { tab: TabId; onTab: (tab: TabId) => void }) {
+export function TabBar({
+  tab,
+  onTab,
+  chatBadge = 0,
+}: {
+  tab: TabId;
+  onTab: (tab: TabId) => void;
+  /** conversations streaming a reply right now; 0 hides the badge */
+  chatBadge?: number;
+}) {
   return (
     <nav className="tabbar" aria-label="Nocturne">
       {TABS.map(({ id, icon: Icon, labelKey }) => (
@@ -26,7 +38,14 @@ export function TabBar({ tab, onTab }: { tab: TabId; onTab: (tab: TabId) => void
           onClick={() => onTab(id)}
           aria-current={tab === id ? "page" : undefined}
         >
-          <Icon size={21} />
+          <span className="tabbar-icon">
+            <Icon size={21} />
+            {id === "chat" && chatBadge > 0 && (
+              <span className="tabbar-badge" aria-hidden="true">
+                {chatBadge}
+              </span>
+            )}
+          </span>
           <span className="tabbar-label">{t(labelKey)}</span>
         </button>
       ))}
