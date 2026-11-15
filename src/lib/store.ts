@@ -485,6 +485,12 @@ export function useConversations(defaultModel: string, owner: string | null = nu
     [patchConversation],
   );
 
+  /** The user has this conversation open: its replies stop counting as unread. */
+  const markConversationSeen = useCallback(
+    (id: string) => patchConversation(id, { seenAt: Date.now() }),
+    [patchConversation],
+  );
+
   /**
    * Save a reply out of the transcript.
    *
@@ -647,6 +653,7 @@ export function useConversations(defaultModel: string, owner: string | null = nu
     forgetDeleted,
     selectConversation,
     renameConversation,
+    markConversationSeen,
     togglePin,
     saved: store.saved ?? [],
     saveMessage,

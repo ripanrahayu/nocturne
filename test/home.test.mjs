@@ -153,12 +153,21 @@ async function goChat(t, d) {
   await t.wait(200);
   ok("answer text switches it to Running", /Running/.test(status()) && /s-running/.test(cls()), status());
   ok("the timer keeps counting", /\d+s/.test(status()), status());
-  ok("the Obrolan tab badge counts the running chat", d.querySelector(".tabbar-badge")?.textContent === "1", d.querySelector(".tabbar-badge")?.textContent);
+  ok("no badge for the reply he is watching in the open chat", !d.querySelector(".tabbar-badge"));
+  // He leaves mid-stream; the reply finishes while he is somewhere else.
+  t.click([...d.querySelectorAll(".tabbar-btn")].find((b) => /Dashboard/.test(b.textContent)));
+  await t.wait(200);
   ev({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 9 } });
   ctl.close();
   await t.wait(500);
-  ok("when it finishes it says Selesai", /Selesai/.test(status()) && !/\d+s/.test(status()), status());
-  ok("and the tab badge is gone", !d.querySelector(".tabbar-badge"));
+  ok("the badge counts the reply that finished while he was away", d.querySelector(".tabbar-badge")?.textContent === "1", d.querySelector(".tabbar-badge")?.textContent);
+  t.click([...d.querySelectorAll(".tabbar-btn")].find((b) => /Obrolan/.test(b.textContent)));
+  await t.wait(300);
+  ok("and the badge stays on the chat list", d.querySelector(".tabbar-badge")?.textContent === "1", d.querySelector(".tabbar-badge")?.textContent);
+  t.click(d.querySelector(".dash-row-main"));
+  await t.wait(400);
+  ok("and opening the chat clears the badge", !d.querySelector(".tabbar-badge"));
+  ok("and the opened chat reads Selesai", /Selesai/.test(status()) && !/\d+s/.test(status()), status());
   ok("no react errors", t.errors.length === 0, t.errors.slice(0, 2).join(" | "));
 }
 

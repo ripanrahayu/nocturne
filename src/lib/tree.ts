@@ -118,6 +118,15 @@ export function newPreset(name: string, body: string, description = ""): PromptP
  * v1 stored `messages` as an array with no parent links. Convert to a tree with
  * a linear chain so nothing is lost.
  */
+/** The unread baseline for a pre-badge conversation: its newest reply is seen. */
+function seenBaseline(messages: Record<string, Message>): number {
+  let max = 0;
+  for (const m of Object.values(messages)) {
+    if (m.role === "assistant" && m.createdAt > max) max = m.createdAt;
+  }
+  return max;
+}
+
 export function migrateConversation(raw: any): Conversation {
   if (Array.isArray(raw?.messages)) {
     const map: Record<string, Message> = {};
@@ -131,6 +140,7 @@ export function migrateConversation(raw: any): Conversation {
       ...raw,
       messages: map,
       headId: prev,
+      seenAt: raw.seenAt ?? seenBaseline(map),
     } as Conversation;
   }
   if (raw && typeof raw.messages === "object" && raw.messages !== null) {
@@ -138,6 +148,7 @@ export function migrateConversation(raw: any): Conversation {
       ...raw,
       messages: raw.messages,
       headId: raw.headId ?? null,
+      seenAt: raw.seenAt ?? seenBaseline(raw.messages),
     } as Conversation;
   }
   return {
