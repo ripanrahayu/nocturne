@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { t, getLang } from "../lib/i18n";
 import type { Conversation } from "../lib/types";
-import { IconPencil, IconPin, IconSearch, IconTrash } from "./Icons";
+import { IconChart, IconPencil, IconPin, IconPlus, IconSearch, IconSlash, IconSpark, IconTrash } from "./Icons";
 
 interface Props {
   conversations: Conversation[];
@@ -11,6 +11,10 @@ interface Props {
   onDeleteChat: (id: string) => void;
   onTogglePin: (id: string) => void;
   onRenameChat: (id: string, title: string) => void;
+  onNewChat: () => void;
+  onLibrary: () => void;
+  onBilling: () => void;
+  onUsage: () => void;
 }
 
 /** "12 Nov, 04.12" in the app's language — a history row needs a when, not a timestamp. */
@@ -31,8 +35,10 @@ function whenLabel(ts: number): string {
  * The Obrolan tab's root: the chat history itself — search on top, then the
  * list with live status. It lived on the Dashboard in the first tab build;
  * the owner's verdict was that the Dashboard felt crowded and a chat tab
- * should open on the chats, so the list moved here and the Dashboard kept
- * only the way in. Tapping a row opens that conversation over this list.
+ * should open on the chats, so the list moved here. In stage 2.2 the way in
+ * moved here too: a slim Chat baru and the three shortcut buttons sit above
+ * the search, smaller than the Dashboard's old doorway, and the Dashboard
+ * became a status page. Tapping a row opens that conversation over this list.
  */
 export function ChatListHome({
   conversations,
@@ -41,6 +47,10 @@ export function ChatListHome({
   onDeleteChat,
   onTogglePin,
   onRenameChat,
+  onNewChat,
+  onLibrary,
+  onBilling,
+  onUsage,
 }: Props) {
   const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -57,6 +67,26 @@ export function ChatListHome({
     <section className="chatlist-home" aria-label={t("nav.chat")}>
       <div className="page-scroll">
         <h1 className="page-title">{t("dash.history")}</h1>
+        <div className="chatlist-actions">
+          <button className="home-new chatlist-new" onClick={onNewChat}>
+            <IconPlus size={17} />
+            {t("app.newChat")}
+          </button>
+          <nav className="home-nav chatlist-nav" aria-label={t("home.nav")}>
+            <button className="home-nav-btn" onClick={onLibrary}>
+              <IconSlash size={15} />
+              {t("home.library")}
+            </button>
+            <button className="home-nav-btn" onClick={onBilling}>
+              <IconSpark size={15} />
+              {t("dash.billing")}
+            </button>
+            <button className="home-nav-btn" onClick={onUsage}>
+              <IconChart size={15} />
+              {t("home.usage")}
+            </button>
+          </nav>
+        </div>
         <label className="dash-search">
           <IconSearch size={15} />
           <input

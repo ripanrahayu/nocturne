@@ -1545,16 +1545,21 @@ export default function App() {
             onDeleteChat={(id) => store.deleteConversation(id, model)}
             onTogglePin={store.togglePin}
             onRenameChat={store.renameConversation}
+            onNewChat={newChat}
+            onLibrary={() => setLibraryOpen(true)}
+            onBilling={() => showToast(t("dash.billingSoon"))}
+            onUsage={() => setUsageOpen(true)}
           />
         )}
         {tab === "dashboard" && (
           <HomeDashboard
             email={syncApi.session?.user.email ?? null}
             loading={!firstSyncDone.current}
-            onNewChat={newChat}
-            onLibrary={() => setLibraryOpen(true)}
-            onBilling={() => showToast(t("dash.billingSoon"))}
-            onUsage={() => setUsageOpen(true)}
+            providerId={settings.providerId}
+            providerChosen={settings.providerChosen !== false}
+            chatCount={store.conversations.length}
+            artifactCount={artifactEntries.length}
+            promptCount={store.presets.length}
           />
         )}
         {tab === "artifacts" && (
