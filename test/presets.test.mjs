@@ -4,12 +4,12 @@ const t = await boot({ respond: streamReply(["ok"]) });
 const { ok, wait, click, type, text } = t;
 await wait(200);
 
-/* open the library from the dashboard shortcuts */
-const dashTab = [...t.dom.window.document.querySelectorAll(".tabbar-btn")].find((b) => /Dashboard/.test(b.textContent));
-click(dashTab);
+/* open the library from the chat tab's shortcuts (stage 2.2 moved them there) */
+const chatTab = [...t.dom.window.document.querySelectorAll(".tabbar-btn")].find((b) => /Chat|Obrolan/.test(b.textContent));
+click(chatTab);
 await wait(300);
 const libBtn = t.byText(".home-nav-btn", "Prompt library");
-ok("dashboard has prompt library entry", !!libBtn);
+ok("chat tab has prompt library entry", !!libBtn);
 click(libBtn);
 await wait(200);
 ok("library modal opened", text().includes("Prompt library"));

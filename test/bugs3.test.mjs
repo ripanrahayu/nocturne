@@ -75,7 +75,7 @@ const goList = () => goTab(/Chat/);
 await goList();
 ok("the seed conversations are listed", titles().length === 5, String(titles().length));
 
-await goDashboard();
+// Stage 2.2: Chat baru sits on the list itself, above the history.
 click(doc.querySelector(".home-new"));
 await wait(400);
 await goList();

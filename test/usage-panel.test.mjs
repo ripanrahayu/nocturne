@@ -48,12 +48,12 @@ globalThis.fetch = async (url, init) => {
 };
 w.fetch = globalThis.fetch;
 
-// Open it from the dashboard shortcuts.
-const dashTab = [...w.document.querySelectorAll(".tabbar-btn")].find((b) => /Dashboard/.test(b.textContent));
-t.click(dashTab);
+// Open it from the chat tab's shortcuts (stage 2.2 moved them there).
+const chatTab = [...w.document.querySelectorAll(".tabbar-btn")].find((b) => /Chat|Obrolan/.test(b.textContent));
+t.click(chatTab);
 await t.wait(300);
 const usageBtn = [...w.document.querySelectorAll(".home-nav-btn")].find((b) => b.textContent.trim() === "Usage");
-ok("dashboard has a Usage button", !!usageBtn);
+ok("chat tab has a Usage button", !!usageBtn);
 t.click(usageBtn);
 await t.wait(900);
 

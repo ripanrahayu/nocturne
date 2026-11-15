@@ -26,6 +26,9 @@ await t.signIn("kovak@test.dev", "rahasia123", 600);
 ok("signed in — session stored", !!dom.window.localStorage.getItem("nocturne.session.v1"));
 ok("sign-in lands on the home dashboard", !!document.querySelector(".home"));
 ok("the address bar is back at /", dom.window.location.pathname === "/", dom.window.location.pathname);
+// Stage 2.2: Chat baru lives on the Obrolan tab now, above the history.
+click([...document.querySelectorAll(".tabbar-btn")].find((b) => /Obrolan|Chat/.test(b.textContent)));
+await wait(200);
 click(document.querySelector(".home-new"));
 await wait(200);
 ok("Chat baru opens the workspace", !document.querySelector(".home") && !document.querySelector(".workspace")?.hidden);

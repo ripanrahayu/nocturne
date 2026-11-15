@@ -35,31 +35,47 @@ const SEED = {
   ok("and says it is loading", /Memuat/.test(d.querySelector(".home-sub")?.textContent ?? ""));
   await t.wait(1300);
   ok("the animation stops once loaded", !d.querySelector(".dash-mark.loading"));
-  ok("it greets the account", /Halo, ripan/.test(d.querySelector(".home-sub")?.textContent ?? ""), d.querySelector(".home-sub")?.textContent);
-  const big = d.querySelector(".home-new");
-  ok("the big button is Chat baru", /Chat baru/.test(big?.textContent ?? ""));
-  const nav = [...d.querySelectorAll(".home-nav-btn")].map((b) => b.textContent.trim());
-  ok("three shortcuts under it", nav.join("|") === "Pustaka prompt|Billing|Pemakaian", nav.join("|"));
+  ok("it greets the account by the time of day", /(Selamat (pagi|siang|sore|malam)), ripan/.test(d.querySelector(".home-sub")?.textContent ?? ""), d.querySelector(".home-sub")?.textContent);
+  ok("no new-chat button on the dashboard anymore", !d.querySelector(".home-new"));
+  ok("the status card is there", !!d.querySelector(".dash-card"));
+  ok("the card names the account", /ripan/.test(d.querySelector(".dash-card-name")?.textContent ?? ""));
+  ok("the counts strip has three stats", d.querySelectorAll(".dash-stat").length === 3);
   ok("no chat name or status on the dashboard", !d.querySelector(".topbar-chat") && !d.querySelector(".topbar-status"));
 }
 
-/* ------------------------ the dashboard's buttons ------------------------- */
+/* ----------------- the dashboard card, the list's buttons ---------------- */
 async function homeBoot() {
   const t = await boot({ home: true, storage: SEED, respond: streamReply(["ok"]), lang: "id" });
   await t.wait(200);
   return { t, d: t.dom.window.document };
 }
+/* Stage 2.2: the doorway (Chat baru + shortcuts) lives on the Obrolan tab. */
+async function goChat(t, d) {
+  t.click([...d.querySelectorAll(".tabbar-btn")].find((b) => /Obrolan/.test(b.textContent)));
+  await t.wait(200);
+}
 {
   const { t, d } = await homeBoot();
   ok("a fresh tab opens on the dashboard", !!d.querySelector(".home"));
+  ok("the card names the provider", /Anthropic/.test(d.querySelector(".dash-chip")?.textContent ?? ""), d.querySelector(".dash-chip")?.textContent);
+  ok("and reads ready", /Siap digunakan/.test(d.querySelector(".dash-ready")?.textContent ?? ""), d.querySelector(".dash-ready")?.textContent);
+  const stats = [...d.querySelectorAll(".dash-stat b")].map((e) => e.textContent);
+  ok("the strip counts chats, artifacts, prompts", stats.join("|") === "1|0|0", stats.join("|"));
+
+  await goChat(t, d);
+  ok("the chat tab opens on the list", !!d.querySelector(".chatlist-home"));
+  const big = d.querySelector(".home-new");
+  ok("the slim button is Chat baru", /Chat baru/.test(big?.textContent ?? ""));
+  const nav = [...d.querySelectorAll(".chatlist-home .home-nav-btn")].map((b) => b.textContent.trim());
+  ok("three shortcuts above the history", nav.join("|") === "Pustaka prompt|Billing|Pemakaian", nav.join("|"));
   const before = readStore(t.dom.window).conversations.length;
-  t.click(d.querySelector(".home-new"));
+  t.click(big);
   await t.wait(400);
   const s = readStore(t.dom.window);
   ok("Chat baru creates a new conversation", s.conversations.length === before + 1, `${before} -> ${s.conversations.length}`);
   const cur = s.conversations.find((c) => c.id === s.currentId);
   ok("the new conversation is open and empty", cur && Object.keys(cur.messages).length === 0 && cur.id !== "c1");
-  ok("the dashboard closes", !d.querySelector(".home") && d.querySelector(".workspace")?.hidden === false);
+  ok("the list closes into the chat", !d.querySelector(".chatlist-home") && d.querySelector(".workspace")?.hidden === false);
   ok("it is remembered for this tab", t.dom.window.sessionStorage.getItem("nocturne.home.seen.v1") === "1");
 
   t.click(d.querySelector(".topbar-wordmark"));
@@ -72,12 +88,14 @@ async function homeBoot() {
 }
 {
   const { t, d } = await homeBoot();
+  await goChat(t, d);
   t.click([...d.querySelectorAll(".home-nav-btn")][0]);
   await t.wait(150);
   ok("Pustaka prompt opens the library", /Pustaka prompt/.test(d.querySelector(".modal")?.textContent ?? ""));
 }
 {
   const { t, d } = await homeBoot();
+  await goChat(t, d);
   t.click([...d.querySelectorAll(".home-nav-btn")][1]);
   await t.wait(150);
   ok("Billing is a placeholder for now", (d.querySelector(".toast")?.textContent ?? "").includes("Billing belum dibuka"));
@@ -94,6 +112,7 @@ async function homeBoot() {
 }
 {
   const { t, d } = await homeBoot();
+  await goChat(t, d);
   t.click([...d.querySelectorAll(".home-nav-btn")][2]);
   await t.wait(150);
   ok("Pemakaian opens usage", !!d.querySelector(".usage-modal"));
