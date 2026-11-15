@@ -74,10 +74,10 @@ export interface Conversation {
   /** groups this chat under a project whose instructions apply to it */
   projectId?: string;
   /**
-   * When the user last had this conversation open: assistant replies newer
-   * than this are "unread" and feed the Obrolan tab's badge. Conversations
-   * from before the badge existed get a baseline at migration time, so only
-   * replies that arrive after the update can ever count.
+   * When the user last had this conversation open. Stamped at migration
+   * time for conversations from before the field existed. (The tab badge
+   * no longer reads it — it counts all agent messages — but the marker
+   * stays available as data.)
    */
   seenAt?: number;
 }
