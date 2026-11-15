@@ -156,11 +156,11 @@ const riverReply = (text) => async (href) => {
   await t.wait(1200);
   const btn = doc.querySelector(".artifact-btn");
   ok("the artifact button renders", !!btn);
-  ok("it carries the block count", doc.querySelector(".artifact-count")?.textContent === "1");
+  ok("the count moved to the Artifact tab badge", doc.querySelector(".tabbar-badge")?.textContent === "1");
 
   const css = src("src/refresh.css");
   /* Invisible is the same as absent, so the badge must be positioned, not inline. */
-  ok("the count badge is positioned", /\.artifact-count \{[\s\S]*?position: absolute/.test(css));
+  ok("the count badge is positioned", /\.tabbar-badge \{[\s\S]*?position: absolute/.test(css));
   ok("the button is styled at all", /\.artifact-btn \{/.test(css));
 }
 
