@@ -17,6 +17,7 @@ import {
   IconSpeakOff,
 } from "./Icons";
 import { t } from "../lib/i18n";
+import { GitHubMark } from "./GitHubConnect";
 
 function UsageBadge({ usage, model }: { usage: Usage; model?: string }) {
   if (!usage.inputTokens && !usage.outputTokens) return null;
@@ -63,6 +64,10 @@ interface Props {
   followUps?: string[];
   /** Save this message out of the transcript. */
   onSave?: (m: { id: string; role: "user" | "assistant"; content: string }) => void;
+  /** Push this reply to GitHub as a Markdown file (stage 3). */
+  onPushMessage?: (text: string) => void;
+  /** Push one of this reply's code blocks to GitHub (stage 3). */
+  onPushCode?: (lang: string, code: string) => void;
   /** The reply hit the token ceiling and can be picked up where it stopped. */
   truncated?: boolean;
   onContinue?: () => void;
@@ -88,6 +93,8 @@ function MessageViewInner({
   onSave,
   truncated = false,
   onContinue,
+  onPushMessage,
+  onPushCode,
 }: Props) {
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -251,7 +258,7 @@ function MessageViewInner({
             <ProgressiveText
               text={message.content}
               streaming={isStreaming}
-              render={(shown) => <Markdown source={shown} />}
+              render={(shown) => <Markdown source={shown} onPushCode={onPushCode} />}
             />
             {isStreaming && <span className="caret" />}
             {truncated && !isStreaming && (
@@ -321,6 +328,16 @@ function MessageViewInner({
             >
               <IconPin size={13} />
               {t("saved.save")}
+            </button>
+          )}
+          {onPushMessage && message.role === "assistant" && !isStreaming && !message.error && (
+            <button
+              className="act"
+              onClick={() => onPushMessage(splitThinking(message.content).answer.trim() || message.content)}
+              title={t("gh.push")}
+            >
+              <GitHubMark size={13} />
+              {t("gh.pushShort")}
             </button>
           )}
           {message.role === "assistant" && !isStreaming && (onSpeak || onStopSpeak) && (

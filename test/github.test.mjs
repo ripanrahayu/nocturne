@@ -37,6 +37,38 @@ const quietSupabase = (route) => async (href, init, body) => {
   ok("base64 is UTF-8 safe", Buffer.from(gh.toBase64("Halo ✓ — é"), "base64").toString("utf8") === "Halo ✓ — é");
 }
 
+/* --------------------- stage 3: paths, branches, pushFile ---------------- */
+{
+  const gh = await import("../.test-build/lib/github.js");
+  ok("push paths are cleaned", gh.cleanPushPath("/docs//notes.md") === "docs/notes.md");
+  ok("push paths drop .. segments", gh.cleanPushPath("../secret.txt") === "secret.txt");
+  ok("an unusable path cleans to empty", gh.cleanPushPath("/../") === "");
+  ok("python blocks get a .py name", gh.fileNameForLang("python") === "snippet.py");
+  ok("html blocks become index.html", gh.fileNameForLang("html") === "index.html");
+  ok("unknown languages fall back to .txt", gh.fileNameForLang("brainfuck") === "snippet.txt");
+
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), method: init?.method ?? "GET", body: init?.body ? JSON.parse(init.body) : null });
+    if (String(url).includes("/branches")) return json([{ name: "main" }, { name: "dev" }]);
+    if ((init?.method ?? "GET") === "GET") return json({ sha: "deadbeef" });
+    return json({ content: { html_url: "https://github.com/octo/site/blob/dev/docs/my%20file.md" }, commit: {} });
+  };
+  try {
+    ok("branches are listed by name", JSON.stringify(await gh.listBranches("tok", "octo/site")) === JSON.stringify(["main", "dev"]));
+    const out = await gh.pushFile("tok", "octo/site", "docs/my file.md", "# Halo", "Add doc", "dev");
+    const get = calls.find((c) => c.method === "GET" && c.url.includes("/contents/"));
+    const put = calls.find((c) => c.method === "PUT");
+    ok("the sha is read on the target branch", !!get && get.url.includes("ref=dev"), get?.url);
+    ok("the path is encoded per segment", !!put && put.url.includes("/contents/docs/my%20file.md"), put?.url);
+    ok("the update carries sha and branch", put?.body?.sha === "deadbeef" && put?.body?.branch === "dev");
+    ok("the file url comes back", !!out.fileUrl && out.fileUrl.includes("my%20file.md"));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
 /* -------------------- the OAuth return keeps only a connect --------------- */
 async function consume(intent, hash) {
   const dom = new JSDOM("<!doctype html><body></body>", { url: `http://localhost:5173/#${hash}` });
@@ -235,6 +267,45 @@ const decodePut = (calls) => {
   await t.wait(250);
   const txt = d.querySelector(".gh-push")?.textContent ?? "";
   ok("a token rejected mid-push asks to reconnect", /expired or was revoked/.test(txt) && /Reconnect/.test(txt), txt);
+}
+
+/* ---------------- stage 3: push a code block and a whole reply ----------- */
+{
+  const seed = {
+    currentId: "c1",
+    presets: [],
+    settings: { providerId: "anthropic", keys: { anthropic: "k" } },
+    conversations: [{
+      id: "c1", title: "Skrip Halo", createdAt: 1, updatedAt: 1, pinned: false, model: "m", systemPrompt: "",
+      usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+      headId: "a1",
+      messages: {
+        q1: { id: "q1", role: "user", content: "buat skrip python", createdAt: 1, parentId: null },
+        a1: { id: "a1", role: "assistant", content: "Ini skripnya:\n\n```python\nprint('halo')\n```", createdAt: 2, parentId: "q1" },
+      },
+    }],
+  };
+  const t = await boot({ session: SESSION, storage: seed, respond: streamReply(["ok"]), route: quietSupabase(async (href) => {
+    if (href === "https://api.github.com/user") return json({ login: "octo" });
+    return null;
+  }) });
+  setToken(t, JSON.stringify({ token: "gho_live", login: "octo", connectedAt: 1 }));
+  await t.wait(300);
+  const d = t.dom.window.document;
+  const codePush = [...d.querySelectorAll(".code-bar .code-copy")].find((b) => b.textContent.trim() === "Push");
+  ok("a code block offers Push next to Copy", !!codePush);
+  t.click(codePush);
+  await t.wait(200);
+  ok("the push dialog opens for the block", !!d.querySelector(".gh-push"));
+  ok("with a .py path proposed", d.querySelector("#gh-path")?.value === "snippet.py", d.querySelector("#gh-path")?.value);
+  t.click(d.querySelector(".gh-push .icon-btn"));
+  await t.wait(120);
+  ok("the dialog closes again", !d.querySelector(".gh-push"));
+  const msgPush = [...d.querySelectorAll(".msg-actions .act")].find((b) => b.textContent.trim() === "Push");
+  ok("the reply itself offers Push", !!msgPush);
+  t.click(msgPush);
+  await t.wait(200);
+  ok("the reply pushes as a markdown file", d.querySelector("#gh-path")?.value === "skrip-halo.md", d.querySelector("#gh-path")?.value);
 }
 
 console.log(`\ngithub: ${pass}/${pass + fail.length} passed`);

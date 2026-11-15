@@ -1,5 +1,6 @@
 /**
- * GitHub: connecting an account and pushing an artifact as index.html.
+ * GitHub: connecting an account and pushing files from chats — artifacts,
+ * code blocks and whole replies — to a repository the user picks.
  *
  * The browser talks to api.github.com directly with the user's OAuth token
  * (GitHub's REST API allows CORS). The token comes from a Supabase GitHub
@@ -110,14 +111,46 @@ export function toBase64(text: string): string {
 }
 
 /**
- * Write index.html at the repository root: creates it, or updates it when it
- * already exists (the contents API needs the current blob sha for that).
+ * A push path the contents API will accept: no leading slash, no empty or
+ * ".." segments. Anything the user typed that cannot be a path comes back
+ * as "" so the dialog can refuse to push.
  */
-export async function pushIndexHtml(token: string, fullName: string, html: string, message: string) {
-  const path = `/repos/${fullName.split("/").map(encodeURIComponent).join("/")}/contents/index.html`;
+export function cleanPushPath(raw: string): string {
+  const parts = raw
+    .trim()
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((p) => p.trim())
+    .filter((p) => p !== "" && p !== "." && p !== "..");
+  return parts.join("/");
+}
+
+/** Branch names of a repository, in the API's order (default branch first is not guaranteed). */
+export async function listBranches(token: string, fullName: string): Promise<string[]> {
+  const repoPath = fullName.split("/").map(encodeURIComponent).join("/");
+  const out = await gh<{ name: string }[]>(token, `/repos/${repoPath}/branches?per_page=100`);
+  return (out ?? []).map((b) => b.name);
+}
+
+/**
+ * Write any file at any path in a repository: creates it, or updates it when
+ * it already exists (the contents API needs the current blob sha for that).
+ * `branch` omitted means the repository's default branch.
+ */
+export async function pushFile(
+  token: string,
+  fullName: string,
+  filePath: string,
+  content: string,
+  message: string,
+  branch?: string,
+) {
+  const repoPath = fullName.split("/").map(encodeURIComponent).join("/");
+  const encodedPath = filePath.split("/").map(encodeURIComponent).join("/");
+  const path = `/repos/${repoPath}/contents/${encodedPath}`;
   let sha: string | undefined;
   try {
-    sha = (await gh<{ sha?: string }>(token, path)).sha;
+    sha = (await gh<{ sha?: string }>(token, branch ? `${path}?ref=${encodeURIComponent(branch)}` : path)).sha;
   } catch (err) {
     // 404 is the normal "no file yet"; an empty new repo answers 404 too.
     if (!(err instanceof GitHubError) || err.status !== 404) throw err;
@@ -125,10 +158,66 @@ export async function pushIndexHtml(token: string, fullName: string, html: strin
   const out = await gh<{ content?: { html_url?: string }; commit?: { html_url?: string } }>(
     token,
     path,
-    { method: "PUT", body: JSON.stringify({ message, content: toBase64(html), ...(sha ? { sha } : {}) }) },
+    {
+      method: "PUT",
+      body: JSON.stringify({
+        message,
+        content: toBase64(content),
+        ...(sha ? { sha } : {}),
+        ...(branch ? { branch } : {}),
+      }),
+    },
     t("gh.errPush"),
   );
   return { fileUrl: out?.content?.html_url ?? null, commitUrl: out?.commit?.html_url ?? null };
+}
+
+/** The artifact push as it has always been: index.html on the default branch. */
+export function pushIndexHtml(token: string, fullName: string, html: string, message: string) {
+  return pushFile(token, fullName, "index.html", html, message);
+}
+
+const LANG_EXT: Record<string, string> = {
+  html: "html",
+  css: "css",
+  javascript: "js",
+  js: "js",
+  typescript: "ts",
+  ts: "ts",
+  jsx: "jsx",
+  tsx: "tsx",
+  python: "py",
+  py: "py",
+  json: "json",
+  markdown: "md",
+  md: "md",
+  java: "java",
+  c: "c",
+  cpp: "cpp",
+  "c++": "cpp",
+  csharp: "cs",
+  "c#": "cs",
+  shell: "sh",
+  bash: "sh",
+  sh: "sh",
+  xml: "xml",
+  yaml: "yml",
+  yml: "yml",
+  sql: "sql",
+  go: "go",
+  rust: "rs",
+  php: "php",
+  ruby: "rb",
+  kotlin: "kt",
+  swift: "swift",
+  text: "txt",
+};
+
+/** A sensible default file name for a fenced code block of this language. */
+export function fileNameForLang(lang: string): string {
+  const key = (lang || "text").toLowerCase();
+  const ext = LANG_EXT[key] ?? "txt";
+  return key === "html" ? "index.html" : `snippet.${ext}`;
 }
 
 /** A valid repository name from an artifact title ("Kalkulator Sederhana" → "kalkulator-sederhana"). */

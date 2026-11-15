@@ -65,6 +65,8 @@ import { ChatListHome } from "./components/ChatListHome";
 import { SettingsHome } from "./components/SettingsHome";
 import { ArtifactsHome, type ArtifactEntry } from "./components/ArtifactsHome";
 import { GitHubMark } from "./components/GitHubConnect";
+import { GitHubPushDialog } from "./components/GitHubPushDialog";
+import { fileNameForLang, repoNameFrom } from "./lib/github";
 import { loadGitHub } from "./lib/githubToken";
 
 /**
@@ -182,6 +184,8 @@ export default function App() {
     setSettingsOpen(true);
   }, [store.storeRaw.owner, settings.providerChosen]);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  /* Stage 3: what a Push tap in a message wants to send to GitHub. */
+  const [pushTarget, setPushTarget] = useState<{ title: string; content: string; defaultPath: string } | null>(null);
   const [draft, setDraft] = useState("");
   // Bumped whenever an outside source fills the composer, so it can take focus.
   const [fillTick, setFillTick] = useState(0);
@@ -1224,7 +1228,7 @@ export default function App() {
             title={t("home.back")}
             aria-label={t("home.back")}
           >
-            <IconChevron size={18} />
+            <IconChevron size={24} />
           </button>
           {/*
             * No new-chat button here.
@@ -1494,6 +1498,20 @@ export default function App() {
                   onContinue={() => continueReply(m.id)}
                   onSave={onSaveMessage}
                   onSavePreset={onSavePresetMessage}
+                  onPushMessage={(text) =>
+                    setPushTarget({
+                      title: conversation!.title,
+                      content: text,
+                      defaultPath: `${repoNameFrom(conversation!.title)}.md`,
+                    })
+                  }
+                  onPushCode={(lang, code) =>
+                    setPushTarget({
+                      title: conversation!.title,
+                      content: code,
+                      defaultPath: fileNameForLang(lang),
+                    })
+                  }
                 />
                 </Fragment>
                 );
@@ -1836,6 +1854,7 @@ export default function App() {
 
       <TabBar
         tab={tab}
+        chatBadge={busy ? 1 : 0}
         onTab={(next) => {
           if (next === "chat") {
             // The Obrolan tab opens on its root, the chat list — starting a
@@ -1847,6 +1866,15 @@ export default function App() {
       />
 
       {toast && <Toast text={toast} />}
+
+      {pushTarget && (
+        <GitHubPushDialog
+          title={pushTarget.title}
+          content={pushTarget.content}
+          defaultPath={pushTarget.defaultPath}
+          onClose={() => setPushTarget(null)}
+        />
+      )}
     </div>
   );
 }
