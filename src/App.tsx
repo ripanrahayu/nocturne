@@ -1153,10 +1153,10 @@ export default function App() {
   }, [store.conversations, dismissedArtifacts]);
 
   /*
-   * The Obrolan tab's badge: a permanent counter of the agent's messages
-   * across every chat. Telegram-style in looks only — the owner asked for
-   * it to stay put and track the agent's message count, so it never
-   * clears on read the way a true unread badge would.
+   * The counter beside the chat's back button: the agent's messages
+   * across every chat, permanently shown. Telegram-style in looks — the
+   * owner's own preview puts the number right next to the back arrow —
+   * and it never clears on read; it just tracks the message count.
    */
   const agentTotal = useMemo(() => {
     let total = 0;
@@ -1247,6 +1247,9 @@ export default function App() {
           >
             <IconChevron size={24} />
           </button>
+          {/* Telegram-style: the agent-message counter sits beside the back
+              button (the owner's own Telegram preview: "‹ 72"). */}
+          {agentTotal > 0 && <span className="back-badge">{agentTotal}</span>}
           {/*
             * No new-chat button here.
             *
@@ -1871,7 +1874,7 @@ export default function App() {
 
       <TabBar
         tab={tab}
-        chatBadge={agentTotal}
+
         onTab={(next) => {
           if (next === "chat") {
             // The Obrolan tab opens on its root, the chat list — starting a

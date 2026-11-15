@@ -3779,3 +3779,21 @@ body {
   text-align: center;
   animation: home-pop 0.25s cubic-bezier(0.22, 0.8, 0.3, 1) both;
 }
+
+/* Stage 2.6: the counter moves beside the chat back button (Telegram-style,
+   per the owner's preview) — ember pill, white bold number, inline. */
+.back-badge {
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  margin-left: -4px;
+  border-radius: 999px;
+  background: var(--ember);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 20px;
+  text-align: center;
+  animation: home-pop 0.25s cubic-bezier(0.22, 0.8, 0.3, 1) both;
+}

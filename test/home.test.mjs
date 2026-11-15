@@ -153,15 +153,13 @@ async function goChat(t, d) {
   await t.wait(200);
   ok("answer text switches it to Running", /Running/.test(status()) && /s-running/.test(cls()), status());
   ok("the timer keeps counting", /\d+s/.test(status()), status());
-  ok("the badge counts the agent's messages (seed reply + this one)", d.querySelector(".tabbar-badge")?.textContent === "2", d.querySelector(".tabbar-badge")?.textContent);
+  ok("the badge beside the back button counts the agent's messages (seed reply + this one)", d.querySelector(".back-badge")?.textContent === "2", d.querySelector(".back-badge")?.textContent);
+  ok("and there is no badge on the tab bar", !d.querySelector(".tabbar-badge"));
   ev({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 9 } });
   ctl.close();
   await t.wait(500);
   ok("when it finishes it says Selesai", /Selesai/.test(status()) && !/\d+s/.test(status()), status());
-  ok("and the badge stays after it finishes", d.querySelector(".tabbar-badge")?.textContent === "2", d.querySelector(".tabbar-badge")?.textContent);
-  t.click([...d.querySelectorAll(".tabbar-btn")].find((b) => /Dashboard/.test(b.textContent)));
-  await t.wait(300);
-  ok("and the badge stays on other tabs too", d.querySelector(".tabbar-badge")?.textContent === "2", d.querySelector(".tabbar-badge")?.textContent);
+  ok("and the badge stays after it finishes", d.querySelector(".back-badge")?.textContent === "2", d.querySelector(".back-badge")?.textContent);
   ok("no react errors", t.errors.length === 0, t.errors.slice(0, 2).join(" | "));
 }
 
