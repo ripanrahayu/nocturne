@@ -1156,20 +1156,20 @@ export default function App() {
   }, [store.conversations, dismissedArtifacts]);
 
   /*
-   * The counter beside the chat's back button: the agent's messages
-   * across every chat, permanently shown. Telegram-style in looks — the
-   * owner's own preview puts the number right next to the back arrow —
-   * and it never clears on read; it just tracks the message count.
+   * The counter beside the chat's back button: the agent's messages in
+   * THIS chat, permanently shown. Telegram-style in looks — the owner's
+   * own preview puts the number right next to the back arrow — and it
+   * never clears on read; it just tracks this conversation's count.
+   * (Was the total across every chat until the owner asked for per-chat.)
    */
-  const agentTotal = useMemo(() => {
+  const agentCount = useMemo(() => {
+    if (!conversation) return 0;
     let total = 0;
-    for (const c of store.conversations) {
-      for (const m of pathFromHead(c)) {
-        if (m.role === "assistant") total++;
-      }
+    for (const m of pathFromHead(conversation)) {
+      if (m.role === "assistant") total++;
     }
     return total;
-  }, [store.conversations]);
+  }, [conversation]);
 
   const deleteArtifact = useCallback(
     (id: string) => {
@@ -1303,7 +1303,7 @@ export default function App() {
           </button>
           {/* Telegram-style: the agent-message counter sits beside the back
               button (the owner's own Telegram preview: "‹ 72"). */}
-          {agentTotal > 0 && <span className="back-badge">{agentTotal}</span>}
+          {agentCount > 0 && <span className="back-badge">{agentCount}</span>}
           {/*
             * No new-chat button here.
             *

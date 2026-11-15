@@ -163,6 +163,34 @@ async function goChat(t, d) {
   ok("no react errors", t.errors.length === 0, t.errors.slice(0, 2).join(" | "));
 }
 
+/* ------------------- the back badge counts THIS chat only ------------------ */
+{
+  const conv3 = {
+    id: "c2", title: "Chat panjang", createdAt: 1, updatedAt: 2, pinned: false, model: "m", systemPrompt: "",
+    usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
+    headId: "a3",
+    messages: {
+      q1: { id: "q1", role: "user", content: "satu", createdAt: 1, parentId: null },
+      a1: { id: "a1", role: "assistant", content: "satu", createdAt: 2, parentId: "q1" },
+      q2: { id: "q2", role: "user", content: "dua", createdAt: 3, parentId: "a1" },
+      a2: { id: "a2", role: "assistant", content: "dua", createdAt: 4, parentId: "q2" },
+      q3: { id: "q3", role: "user", content: "tiga", createdAt: 5, parentId: "a2" },
+      a3: { id: "a3", role: "assistant", content: "tiga", createdAt: 6, parentId: "q3" },
+    },
+  };
+  const seed2 = {
+    currentId: "c2",
+    presets: [],
+    settings: { providerId: "anthropic", keys: { anthropic: "sk-test" } },
+    conversations: [conv("c1", "Rencana liburan"), conv3],
+  };
+  const t = await boot({ storage: seed2, lang: "id", respond: streamReply(["ok"]) });
+  await t.wait(300);
+  const d = t.dom.window.document;
+  ok("the badge counts this chat's agent messages only (3, not the all-chat total of 4)",
+    d.querySelector(".back-badge")?.textContent === "3", d.querySelector(".back-badge")?.textContent);
+}
+
 /* ------------------------- splash: the animated mark ----------------------- */
 {
   const mock = createSupabaseMock();
