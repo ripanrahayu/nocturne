@@ -268,6 +268,54 @@ export async function startGitHubConnect(): Promise<void> {
   window.location.assign(url);
 }
 
+/* ------------------------- per-chat project binding ------------------------ */
+
+export interface ChatRepoBinding {
+  fullName: string;
+  branch: string;
+}
+
+const chatRepoKey = (userId: string, conversationId: string) =>
+  `nocturne.ghrepo.v1.u.${userId}.${conversationId}`;
+
+/**
+ * The repository this chat is bound to — its project, the way a Hoplite
+ * thread belongs to one repo. Pushes from the chat offer it first.
+ */
+export function loadChatRepo(
+  userId: string | null,
+  conversationId: string | null,
+): ChatRepoBinding | null {
+  if (!userId || !conversationId) return null;
+  try {
+    const raw = window.localStorage.getItem(chatRepoKey(userId, conversationId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ChatRepoBinding;
+    return parsed && typeof parsed.fullName === "string" && typeof parsed.branch === "string"
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveChatRepo(
+  userId: string | null,
+  conversationId: string | null,
+  binding: ChatRepoBinding | null,
+): void {
+  if (!userId || !conversationId) return;
+  try {
+    if (binding) {
+      window.localStorage.setItem(chatRepoKey(userId, conversationId), JSON.stringify(binding));
+    } else {
+      window.localStorage.removeItem(chatRepoKey(userId, conversationId));
+    }
+  } catch {
+    /* private mode: the binding simply does not persist */
+  }
+}
+
 const checked = new Map<string, GitHubStatus>();
 
 /** The signed-in user's GitHub connection, checked against GitHub once per page. */

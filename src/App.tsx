@@ -67,7 +67,8 @@ import { SettingsHome } from "./components/SettingsHome";
 import { ArtifactsHome, type ArtifactEntry } from "./components/ArtifactsHome";
 import { GitHubMark } from "./components/GitHubConnect";
 import { GitHubPushDialog } from "./components/GitHubPushDialog";
-import { fileNameForLang, repoNameFrom } from "./lib/github";
+import { GitHubProjectDialog } from "./components/GitHubProjectDialog";
+import { fileNameForLang, loadChatRepo, repoNameFrom } from "./lib/github";
 import { loadGitHub } from "./lib/githubToken";
 
 /**
@@ -238,6 +239,7 @@ export default function App() {
   const [projectBrief, setProjectBrief] = useState("");
   const [pendingPresetId, setPendingPresetId] = useState<string | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [projectOpen, setProjectOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   /*
@@ -1283,6 +1285,7 @@ export default function App() {
   }
 
   const ghConn = loadGitHub(currentUserId());
+  const chatRepo = conversation ? loadChatRepo(currentUserId(), conversation.id) : null;
 
   return (
     <div className="app">
@@ -1596,10 +1599,22 @@ export default function App() {
           <span className="gh-bar-text">
             {t("dash.githubBar")}
             {ghConn?.login ? ` · @${ghConn.login}` : ""}
+            {chatRepo ? ` · ${chatRepo.fullName.split("/")[1] ?? chatRepo.fullName}` : ""}
           </span>
-          <button className="gh-bar-btn" onClick={() => setAccountOpen(true)}>
-            {ghConn ? t("app.account") : t("dash.githubConnect")}
-          </button>
+          {ghConn ? (
+            <>
+              <button className="gh-bar-btn" onClick={() => setProjectOpen(true)}>
+                {chatRepo ? t("gh.changeProject") : t("gh.pickProject")}
+              </button>
+              <button className="gh-bar-btn" onClick={() => setAccountOpen(true)}>
+                {t("app.account")}
+              </button>
+            </>
+          ) : (
+            <button className="gh-bar-btn" onClick={() => setAccountOpen(true)}>
+              {t("dash.githubConnect")}
+            </button>
+          )}
         </div>
 
         <Composer
@@ -1692,6 +1707,7 @@ export default function App() {
             onClose={() => setArtifactsOpen(false)}
             onDelete={deleteArtifact}
             open={artifactsOpen}
+            pushInitial={chatRepo}
           />
         </div>
       )}
@@ -1944,6 +1960,14 @@ export default function App() {
           content={pushTarget.content}
           defaultPath={pushTarget.defaultPath}
           onClose={() => setPushTarget(null)}
+          initial={chatRepo}
+        />
+      )}
+
+      {projectOpen && conversation && (
+        <GitHubProjectDialog
+          conversationId={conversation.id}
+          onClose={() => setProjectOpen(false)}
         />
       )}
     </div>
