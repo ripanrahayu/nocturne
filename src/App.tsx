@@ -1224,7 +1224,7 @@ export default function App() {
             title={t("home.back")}
             aria-label={t("home.back")}
           >
-            <IconChevron size={18} />
+            <IconChevron size={24} />
           </button>
           {/*
             * No new-chat button here.
@@ -1836,6 +1836,7 @@ export default function App() {
 
       <TabBar
         tab={tab}
+        chatBadge={busy ? 1 : 0}
         onTab={(next) => {
           if (next === "chat") {
             // The Obrolan tab opens on its root, the chat list — starting a
