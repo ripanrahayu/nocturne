@@ -15,19 +15,15 @@ const TABS: { id: TabId; icon: ComponentType<{ size?: number }>; labelKey: strin
  * The bottom tab bar that replaced the sidebar: four destinations, always
  * in thumb reach. "Chat" is a place — tapping it opens the chat list; a
  * new conversation starts from the list's own button, not from the tab.
- * The chat tab carries a Telegram-style badge: a permanent counter of the
- * agent's messages across every chat. It stays put on purpose — the owner
- * wants the count visible, not an unread badge that clears on open.
+ * (The agent-message counter lives beside the chat's back button, the way
+ * the owner's Telegram shows it — not down here.)
  */
 export function TabBar({
   tab,
   onTab,
-  chatBadge = 0,
 }: {
   tab: TabId;
   onTab: (tab: TabId) => void;
-  /** conversations streaming a reply right now; 0 hides the badge */
-  chatBadge?: number;
 }) {
   return (
     <nav className="tabbar" aria-label="Nocturne">
@@ -40,11 +36,6 @@ export function TabBar({
         >
           <span className="tabbar-icon">
             <Icon size={21} />
-            {id === "chat" && chatBadge > 0 && (
-              <span className="tabbar-badge" aria-hidden="true">
-                {chatBadge}
-              </span>
-            )}
           </span>
           <span className="tabbar-label">{t(labelKey)}</span>
         </button>
