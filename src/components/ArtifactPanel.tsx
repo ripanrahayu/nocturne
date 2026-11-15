@@ -181,7 +181,12 @@ export function ArtifactPanel({ artifacts, onClose, onDelete, open = true }: Pro
         )}
       </div>
       {pushing && (
-        <GitHubPushDialog title={pushing.title} html={previewDocument(pushing)} onClose={() => setPushing(null)} />
+        <GitHubPushDialog
+          title={pushing.title}
+          content={previewDocument(pushing)}
+          defaultPath="index.html"
+          onClose={() => setPushing(null)}
+        />
       )}
     </aside>
   );

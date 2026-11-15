@@ -195,7 +195,16 @@ function renderTable(rows: string[], key: string): ReactNode {
   );
 }
 
-function CodeBlock({ lang, code }: { lang: string; code: string }) {
+function CodeBlock({
+  lang,
+  code,
+  onPushCode,
+}: {
+  lang: string;
+  code: string;
+  /** when given, the block's bar offers Push next to Copy (chat messages only) */
+  onPushCode?: (lang: string, code: string) => void;
+}) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -225,6 +234,11 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
     <div className="code-wrap">
       <div className="code-bar">
         <span className="code-lang">{lang || "text"}</span>
+        {onPushCode && (
+          <button className="code-copy" onClick={() => onPushCode(lang, code)}>
+            {t("gh.pushShort")}
+          </button>
+        )}
         <button className="code-copy" onClick={copy} aria-label={copied ? t("reply.copied") : t("reply.copy")}>
           {copied ? t("reply.copied") : t("reply.copy")}
         </button>
@@ -294,14 +308,26 @@ export function splitThinking(source: string): { thinking: string[]; answer: str
  * code blocks that is real work, and redoing it because a toast appeared is
  * wasted frames on a phone.
  */
-export const Markdown = memo(function Markdown({ source }: { source: string }) {
+export const Markdown = memo(function Markdown({
+  source,
+  onPushCode,
+}: {
+  source: string;
+  onPushCode?: (lang: string, code: string) => void;
+}) {
   // Reasoning is stripped, not shown: it is the model talking to itself, and
   // in mixed languages it reads as garbage. Only the answer is rendered.
   const { answer } = splitThinking(source);
-  return <MarkdownBody source={answer} />;
+  return <MarkdownBody source={answer} onPushCode={onPushCode} />;
 });
 
-function MarkdownBody({ source }: { source: string }) {
+function MarkdownBody({
+  source,
+  onPushCode,
+}: {
+  source: string;
+  onPushCode?: (lang: string, code: string) => void;
+}) {
   const lines = source.split("\n");
   const out: ReactNode[] = [];
   let i = 0;
@@ -320,7 +346,7 @@ function MarkdownBody({ source }: { source: string }) {
         i++;
       }
       i++; // closing fence
-      out.push(<CodeBlock key={key++} lang={lang} code={buf.join("\n")} />);
+      out.push(<CodeBlock key={key++} lang={lang} code={buf.join("\n")} onPushCode={onPushCode} />);
       continue;
     }
 

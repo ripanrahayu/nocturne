@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { t } from "../lib/i18n";
 import {
+  cleanPushPath,
   createRepo,
   GitHubError,
+  listBranches,
   listRepos,
-  pushIndexHtml,
+  pushFile,
   repoNameFrom,
   useGitHub,
   type GitHubRepo,
@@ -15,18 +17,23 @@ import { IconX } from "./Icons";
 
 interface Props {
   title: string;
-  /** the full document committed as index.html */
-  html: string;
+  /** the text committed to the repository */
+  content: string;
+  /** where it lands unless the user edits the path: index.html, snippet.py, … */
+  defaultPath: string;
   onClose: () => void;
 }
 
-type Result = { ok: true; repoUrl: string; fileUrl: string | null; created: boolean } | { ok: false; message: string };
+type Result =
+  | { ok: true; repoUrl: string; fileUrl: string | null; created: boolean; path: string }
+  | { ok: false; message: string };
 
 /**
- * Push one artifact to GitHub as index.html: into a new repository named after
- * the artifact, or into one the user already has.
+ * Push one thing from a chat to GitHub — an artifact, a code block, a whole
+ * reply: into a new repository named after it, or into one the user already
+ * has, at the path and (for existing repos) the branch they pick.
  */
-export function GitHubPushDialog({ title, html, onClose }: Props) {
+export function GitHubPushDialog({ title, content, defaultPath, onClose }: Props) {
   const userId = currentUserId();
   const gh = useGitHub(userId);
   const [target, setTarget] = useState<"new" | "existing">("new");
@@ -35,8 +42,12 @@ export function GitHubPushDialog({ title, html, onClose }: Props) {
   const [repos, setRepos] = useState<GitHubRepo[] | null>(null);
   const [repoError, setRepoError] = useState<string | null>(null);
   const [chosen, setChosen] = useState("");
+  const [path, setPath] = useState(defaultPath);
+  const [branches, setBranches] = useState<string[] | null>(null);
+  const [branch, setBranch] = useState("");
   const [working, setWorking] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
+  const cleanPath = cleanPushPath(path);
 
   const ready = gh.status === "ok" || gh.status === "checking";
 
@@ -58,6 +69,31 @@ export function GitHubPushDialog({ title, html, onClose }: Props) {
       live = false;
     };
   }, [target, gh.token, repos, gh]);
+
+  /* Branches of the chosen repository; a failed listing falls back to the
+   * default branch alone, so a push is never blocked by the picker. */
+  useEffect(() => {
+    if (target !== "existing" || !gh.token || !chosen) return;
+    const repo = repos?.find((r) => r.full_name === chosen);
+    if (!repo) return;
+    let live = true;
+    setBranches(null);
+    setBranch("");
+    listBranches(gh.token, chosen)
+      .then((list) => {
+        if (!live) return;
+        setBranches(list);
+        setBranch(list.includes(repo.default_branch) ? repo.default_branch : (list[0] ?? ""));
+      })
+      .catch(() => {
+        if (!live) return;
+        setBranches([repo.default_branch]);
+        setBranch(repo.default_branch);
+      });
+    return () => {
+      live = false;
+    };
+  }, [target, chosen, gh.token, repos]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -85,8 +121,15 @@ export function GitHubPushDialog({ title, html, onClose }: Props) {
         fullName = repo.full_name;
         repoUrl = repo.html_url;
       }
-      const out = await pushIndexHtml(gh.token, fullName, html, t("gh.commitMessage", { title }));
-      setResult({ ok: true, repoUrl, fileUrl: out.fileUrl, created });
+      const out = await pushFile(
+        gh.token,
+        fullName,
+        cleanPath,
+        content,
+        t("gh.commitMessage", { title }),
+        created ? undefined : branch || undefined,
+      );
+      setResult({ ok: true, repoUrl, fileUrl: out.fileUrl, created, path: cleanPath });
     } catch (err) {
       if (err instanceof GitHubError && err.needsReconnect) gh.markExpired();
       setResult({ ok: false, message: (err as Error).message });
@@ -113,7 +156,7 @@ export function GitHubPushDialog({ title, html, onClose }: Props) {
           </button>
         </div>
         <div className="modal-body">
-          <p className="hint gh-push-what">{t("gh.pushWhat", { title })}</p>
+          <p className="hint gh-push-what">{t("gh.pushWhat", { title, path: cleanPath || defaultPath })}</p>
 
           {!userId ? (
             <p className="gh-error" role="alert">
@@ -137,7 +180,7 @@ export function GitHubPushDialog({ title, html, onClose }: Props) {
           ) : result?.ok ? (
             <div className="gh-success" role="status">
               <p>
-                <strong>{result.created ? t("gh.doneNew") : t("gh.doneExisting")}</strong>
+                <strong>{result.created ? t("gh.doneNew", { path: result.path }) : t("gh.doneExisting", { path: result.path })}</strong>
               </p>
               <a href={result.repoUrl} target="_blank" rel="noreferrer noopener" className="gh-repo-link">
                 {result.repoUrl.replace("https://", "")}
@@ -156,6 +199,17 @@ export function GitHubPushDialog({ title, html, onClose }: Props) {
           ) : (
             <>
               {gh.login && <p className="hint">{t("gh.as", { login: gh.login })}</p>}
+              <div className="field">
+                <label htmlFor="gh-path">{t("gh.filePath")}</label>
+                <input
+                  id="gh-path"
+                  className="input mono"
+                  value={path}
+                  onChange={(e) => setPath(e.target.value)}
+                  spellCheck={false}
+                  autoCapitalize="none"
+                />
+              </div>
               <div className="gh-targets" role="radiogroup" aria-label={t("gh.target")}>
                 <label className={`gh-target${target === "new" ? " on" : ""}`}>
                   <input type="radio" name="gh-target" checked={target === "new"} onChange={() => setTarget("new")} />
@@ -214,6 +268,24 @@ export function GitHubPushDialog({ title, html, onClose }: Props) {
                       ))}
                     </select>
                   )}
+                  {repos && chosen && (
+                    <div className="field">
+                      <label htmlFor="gh-branch">{t("gh.branch")}</label>
+                      {branches === null ? (
+                        <div className="hint">{t("gh.loadingBranches")}</div>
+                      ) : branches.length === 0 ? (
+                        <div className="hint">{repos.find((r) => r.full_name === chosen)?.default_branch}</div>
+                      ) : (
+                        <select id="gh-branch" className="input" value={branch} onChange={(e) => setBranch(e.target.value)}>
+                          {branches.map((b) => (
+                            <option key={b} value={b}>
+                              {b}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
                   <div className="hint">{t("gh.overwrite")}</div>
                 </div>
               )}
@@ -234,6 +306,7 @@ export function GitHubPushDialog({ title, html, onClose }: Props) {
                   disabled={
                     working ||
                     !ready ||
+                    !cleanPath ||
                     (target === "new" ? !repoNameFrom(name) : !chosen || !repos?.length)
                   }
                 >
