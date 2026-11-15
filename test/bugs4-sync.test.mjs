@@ -101,7 +101,7 @@ async function scenario({ refuseDelete = false } = {}) {
   await t.wait(400);
 
   const doc = t.dom.window.document;
-  const dashTab = [...doc.querySelectorAll(".tabbar-btn")].find((b) => /Dashboard/.test(b.textContent));
+  const dashTab = [...doc.querySelectorAll(".tabbar-btn")].find((b) => /Chat/.test(b.textContent));
   t.click(dashTab);
   await t.wait(300);
   const row = [...doc.querySelectorAll(".dash-row")].find((el) =>

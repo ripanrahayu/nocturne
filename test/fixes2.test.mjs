@@ -166,11 +166,11 @@ if (uniqueTitle) {
 
 /* -------------------------- chat search -------------------------------- */
 
-const dashTab2 = [...doc.querySelectorAll(".tabbar-btn")].find((b) => /Dashboard/.test(b.textContent));
+const dashTab2 = [...doc.querySelectorAll(".tabbar-btn")].find((b) => /Chat/.test(b.textContent));
 t.click(dashTab2);
 await t.wait(300);
 const search = doc.querySelector(".dash-search input");
-ok("the dashboard has a search box", !!search);
+ok("the chat list has a search box", !!search);
 
 t.setInput(search, "architecture");
 await t.wait(400);

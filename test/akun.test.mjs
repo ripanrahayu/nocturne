@@ -36,6 +36,14 @@ const t = await boot({
 const doc = t.dom.window.document;
 const ls = t.dom.window.localStorage;
 const titles = () => [...doc.querySelectorAll(".dash-row-title")].map((e) => e.textContent);
+// The history list is the Obrolan (Chat) tab's root since stage 2.1 — read
+// it from there, not from wherever the app happens to be standing.
+async function listTitles() {
+  const chatTab = [...doc.querySelectorAll(".tabbar-btn")].find((b) => /Chat/.test(b.textContent));
+  t.click(chatTab);
+  await t.wait(300);
+  return titles();
+}
 const btn = (sel, text) => [...doc.querySelectorAll(sel)].find((b) => b.textContent?.trim() === text);
 
 async function signIn(email, password) {
@@ -54,7 +62,7 @@ async function signOut() {
 
 /* 1. Owner signs in and sees their four chats. */
 await signIn("owner@test.dev", "rahasia123");
-const ownerTitles = titles();
+const ownerTitles = await listTitles();
 ok("the owner sees their chats", [1, 2, 3, 4].every((i) => ownerTitles.includes(`Chat owner ${i}`)), ownerTitles.join(" | "));
 
 /* 2. Sign out: the owner's chats leave the screen. */
@@ -66,7 +74,7 @@ ok("after sign-out no owner chat is shown", !outTitles.some((x) => /Chat owner/.
 const pushesBefore = mock.log.filter((l) => l.startsWith("POST /rest/v1/conversations")).length;
 await signIn("tester@test.dev", "rahasia456");
 await t.wait(2800); // past the 2.5 s push debounce
-const testerTitles = titles();
+const testerTitles = await listTitles();
 ok("the tester sees their own chat", testerTitles.includes("Chat tester"), testerTitles.join(" | "));
 ok("the tester sees none of the owner's chats", !testerTitles.some((x) => /Chat owner/.test(x)), testerTitles.join(" | "));
 
@@ -97,7 +105,7 @@ ok("the second account starts on the default provider", (testerSettings?.provide
 /* 5. Back to the owner: their chats return, the tester's do not. */
 await signOut();
 await signIn("owner@test.dev", "rahasia123");
-const back = titles();
+const back = await listTitles();
 ok("the owner's chats come back", back.includes("Chat owner 1"), back.join(" | "));
 ok("the tester's chat does not follow", !back.includes("Chat tester"), back.join(" | "));
 

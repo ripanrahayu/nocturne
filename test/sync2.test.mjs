@@ -41,6 +41,11 @@ await wait(300);
 // No session yet — sign in through the front door.
 await t.signIn("kovak@test.dev", "rahasia123", 900);
 
+// The history list is the Obrolan (Chat) tab's root since stage 2.1.
+const chatTab = [...document.querySelectorAll(".tabbar-btn")].find((b) => /Chat/.test(b.textContent));
+t.click(chatTab);
+await wait(300);
+
 const titles = [...document.querySelectorAll(".dash-row-title")].map((e) => e.textContent);
 ok("remote conversation arrived after sign in", titles.includes("Ditulis di laptop"), titles.join(" | "));
 

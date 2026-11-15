@@ -3488,3 +3488,80 @@ body {
   line-height: 1;
   cursor: pointer;
 }
+
+/* ——— PR stage 2.1: device-test fixes (tab bar, history moves, brand) ——— */
+
+/*
+ * The tab bar rode down with long content because .main, a column flex
+ * item since stage 2, would not shrink below its content height. Pinning
+ * its minimum to 0 lets the inner scrollers do the scrolling and the bar
+ * stays where a thumb expects it.
+ */
+.main {
+  min-height: 0;
+}
+
+/* The Obrolan tab's root: same full-page shell as Artifacts/Settings. */
+.chatlist-home {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  animation: home-in 0.45s cubic-bezier(0.22, 0.8, 0.3, 1) both;
+}
+.chatlist-home .dash-search {
+  margin-bottom: 12px;
+}
+
+/* Dashboard: compact brand in the top-left corner, content left-aligned. */
+.dash-home {
+  align-items: stretch;
+  text-align: left;
+}
+.dash-scroll {
+  align-items: stretch;
+}
+.dash-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.dash-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  color: #0b0b0e;
+  background: var(--ember);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--ember) 28%, transparent);
+}
+.dash-mark.loading {
+  animation: home-breathe 1.4s ease-in-out infinite;
+}
+.dash-word {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink-100);
+}
+.dash-home .home-sub {
+  margin: 2px 0 16px;
+}
+.dash-home .home-new {
+  align-self: flex-start;
+}
+
+/* Chat header brand, smaller: it shares the row with the chat's status. */
+.topbar-center .topbar-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.topbar-center .topbar-name {
+  font-size: 15px;
+}
