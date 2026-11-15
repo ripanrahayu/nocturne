@@ -61,6 +61,7 @@ import { ArtifactPanel } from "./components/ArtifactPanel";
 import { TopbarStatus } from "./components/TopbarStatus";
 import { HomeDashboard } from "./components/HomeDashboard";
 import { TabBar, type TabId } from "./components/TabBar";
+import { ChatListHome } from "./components/ChatListHome";
 import { SettingsHome } from "./components/SettingsHome";
 import { ArtifactsHome, type ArtifactEntry } from "./components/ArtifactsHome";
 import { GitHubMark } from "./components/GitHubConnect";
@@ -246,6 +247,20 @@ export default function App() {
     }
   });
   const homeOpen = tab === "dashboard";
+  /*
+   * Inside the Obrolan tab there are two levels: the chat list (its root)
+   * and one open conversation. The first tab build made the tab itself
+   * start a new chat; the owner asked for the list instead — a new chat
+   * already has its own buttons. A returning tab (dashboard seen) reopens
+   * the conversation that was open, as before.
+   */
+  const [chatOpen, setChatOpen] = useState<boolean>(() => {
+    try {
+      return !!window.sessionStorage.getItem(HOME_SEEN_KEY);
+    } catch {
+      return false;
+    }
+  });
   const leaveHome = useCallback(() => {
     setTab("chat");
     try {
@@ -872,6 +887,7 @@ export default function App() {
   const newChat = useCallback(() => {
     if (busy) stop();
     store.newConversation(model, settings.systemPrompt);
+    setChatOpen(true);
     leaveHome();
   }, [busy, leaveHome, model, settings.systemPrompt, stop, store]);
 
@@ -1164,7 +1180,10 @@ export default function App() {
     if (id !== homeUser.current) {
       homeUser.current = id;
       firstSyncDone.current = false;
-      if (id) setTab("dashboard");
+      if (id) {
+        setTab("dashboard");
+        setChatOpen(false);
+      }
     }
   }, [syncApi.session?.user.id]);
   if (syncApi.sync === "synced" || syncApi.sync === "offline" || syncApi.sync === "error") {
@@ -1197,11 +1216,11 @@ export default function App() {
   return (
     <div className="app">
       <main className="main">
-        {tab === "chat" && (
+        {tab === "chat" && chatOpen && (
         <div className="topbar" data-under-sheet={usageOpen || undefined}>
           <button
             className="icon-btn back-btn"
-            onClick={() => setTab("dashboard")}
+            onClick={() => setChatOpen(false)}
             title={t("home.back")}
             aria-label={t("home.back")}
           >
@@ -1212,10 +1231,11 @@ export default function App() {
             *
             * No new-chat button here.
             *
-            * The Dashboard and the Obrolan tab both start chats, and this app
-            * opens on a phone where the top bar is the scarcest space there is.
+            * The Dashboard's big button starts chats, and this app opens on
+            * a phone where the top bar is the scarcest space there is.
             * Two controls for one action made the row look crowded and pushed
-            * Artifacts towards the middle.
+            * Artifacts towards the middle. Back goes to the chat list, the
+            * Obrolan tab's root — not out of the tab altogether.
             */}
           {/*
             Centred: the logo, then the open chat's name, then what the AI is
@@ -1226,7 +1246,7 @@ export default function App() {
               className="topbar-wordmark"
               aria-label={`Nocturne — ${t("home.back")}`}
               title={t("home.back")}
-              onClick={() => setTab("dashboard")}
+              onClick={() => setChatOpen(false)}
             >
               <span className="topbar-mark" aria-hidden="true">N</span>
               <span className="topbar-name">Nocturne</span>
@@ -1379,8 +1399,9 @@ export default function App() {
         </div>
         )}
 
-        {/* Hidden, not unmounted, behind the other tabs: a half-typed draft survives. */}
-        <div className="workspace" hidden={tab !== "chat"}>
+        {/* Hidden, not unmounted, behind the other tabs and behind the chat
+            list: a half-typed draft survives, and a reply keeps streaming. */}
+        <div className="workspace" hidden={tab !== "chat" || !chatOpen}>
         <div className="scroller" ref={scrollRef}>
           {thread.length === 0 ? (
             <div className="empty">
@@ -1513,6 +1534,19 @@ export default function App() {
           rateLeft={rateLeft}
         />
         </div>
+        {tab === "chat" && !chatOpen && (
+          <ChatListHome
+            conversations={store.conversations}
+            runningId={busy ? store.currentId : null}
+            onSelectChat={(id) => {
+              store.selectConversation(id);
+              setChatOpen(true);
+            }}
+            onDeleteChat={(id) => store.deleteConversation(id, model)}
+            onTogglePin={store.togglePin}
+            onRenameChat={store.renameConversation}
+          />
+        )}
         {tab === "dashboard" && (
           <HomeDashboard
             email={syncApi.session?.user.email ?? null}
@@ -1521,15 +1555,6 @@ export default function App() {
             onLibrary={() => setLibraryOpen(true)}
             onBilling={() => showToast(t("dash.billingSoon"))}
             onUsage={() => setUsageOpen(true)}
-            conversations={store.conversations}
-            runningId={busy ? store.currentId : null}
-            onSelectChat={(id) => {
-              store.selectConversation(id);
-              leaveHome();
-            }}
-            onDeleteChat={(id) => store.deleteConversation(id, model)}
-            onTogglePin={store.togglePin}
-            onRenameChat={store.renameConversation}
           />
         )}
         {tab === "artifacts" && (
@@ -1537,6 +1562,7 @@ export default function App() {
             entries={artifactEntries}
             onOpen={(e) => {
               store.selectConversation(e.chatId);
+              setChatOpen(true);
               leaveHome();
               setArtifactsOpen(true);
             }}
@@ -1806,8 +1832,12 @@ export default function App() {
       <TabBar
         tab={tab}
         onTab={(next) => {
-          if (next === "chat") newChat();
-          else setTab(next);
+          if (next === "chat") {
+            // The Obrolan tab opens on its root, the chat list — starting a
+            // new chat is the Dashboard button's job, not the tab's.
+            setTab("chat");
+            setChatOpen(false);
+          } else setTab(next);
         }}
       />
 

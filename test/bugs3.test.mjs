@@ -62,22 +62,26 @@ const w = t.dom.window;
 const doc = w.document;
 
 const titles = () => [...doc.querySelectorAll(".dash-row-title")].map((e) => e.textContent);
-const goDashboard = async () => {
-  click([...doc.querySelectorAll(".tabbar-btn")].find((b) => /Dashboard/.test(b.textContent)));
+const goTab = async (re) => {
+  click([...doc.querySelectorAll(".tabbar-btn")].find((b) => re.test(b.textContent)));
   await wait(300);
 };
+const goDashboard = () => goTab(/Dashboard/);
+// The history list is the Obrolan (Chat) tab's root since stage 2.1.
+const goList = () => goTab(/Chat/);
 
 /* ------------------- 1. a new chat must appear -------------------------- */
 
-await goDashboard();
+await goList();
 ok("the seed conversations are listed", titles().length === 5, String(titles().length));
 
+await goDashboard();
 click(doc.querySelector(".home-new"));
 await wait(400);
-await goDashboard();
+await goList();
 
 const afterNew = titles();
-ok("a new chat appears in the dashboard list", afterNew.length === 6, `${afterNew.length}: ${afterNew.join(" | ")}`);
+ok("a new chat appears in the chat list", afterNew.length === 6, `${afterNew.length}: ${afterNew.join(" | ")}`);
 ok("it is listed first", /New chat/.test(afterNew[0] ?? ""), afterNew[0]);
 
 // Open it again and send in it, which is what the reporter did.
@@ -87,7 +91,7 @@ const composedTa = doc.querySelector(".composer textarea");
 t.type("Hiii");
 click(doc.querySelector(".composer .send-btn"));
 await wait(1800);
-await goDashboard();
+await goList();
 
 const afterSend = titles();
 ok(

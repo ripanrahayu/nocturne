@@ -31,10 +31,10 @@ const SEED = {
   const d = t.dom.window.document;
   ok("signing in opens the home dashboard", !!d.querySelector(".home"));
   ok("the chat view is hidden behind it", d.querySelector(".workspace")?.hidden === true);
-  ok("the logo animates while loading", !!d.querySelector(".home-logo.loading"));
+  ok("the logo animates while loading", !!d.querySelector(".dash-mark.loading"));
   ok("and says it is loading", /Memuat/.test(d.querySelector(".home-sub")?.textContent ?? ""));
   await t.wait(1300);
-  ok("the animation stops once loaded", !d.querySelector(".home-logo.loading"));
+  ok("the animation stops once loaded", !d.querySelector(".dash-mark.loading"));
   ok("it greets the account", /Halo, ripan/.test(d.querySelector(".home-sub")?.textContent ?? ""), d.querySelector(".home-sub")?.textContent);
   const big = d.querySelector(".home-new");
   ok("the big button is Chat baru", /Chat baru/.test(big?.textContent ?? ""));
@@ -64,11 +64,11 @@ async function homeBoot() {
 
   t.click(d.querySelector(".topbar-wordmark"));
   await t.wait(100);
-  ok("tapping the logo goes back home", !!d.querySelector(".home"));
+  ok("tapping the logo goes back to the chat list", !!d.querySelector(".chatlist-home"));
   const dashRow = [...d.querySelectorAll(".dash-row-title")].find((e) => e.textContent === "Rencana liburan");
   t.click(dashRow?.closest("button, [role=button], .dash-row") ?? dashRow);
   await t.wait(150);
-  ok("picking a chat in the dashboard history leaves home", !d.querySelector(".home"));
+  ok("picking a chat in the list opens it", !d.querySelector(".chatlist-home"));
 }
 {
   const { t, d } = await homeBoot();
@@ -119,7 +119,7 @@ async function homeBoot() {
 
   ok("the top bar shows the open chat's name", d.querySelector(".topbar-chat")?.textContent === "Rencana liburan");
   ok("a finished chat reads Selesai", /Selesai/.test(status()) && /s-done/.test(cls()), status());
-  ok("the logo is bigger than before", /\.topbar-center \.topbar-mark \{[^}]*width: 26px/.test((await import("node:fs")).readFileSync(new URL("../src/refresh.css", import.meta.url), "utf8")));
+  ok("the chat logo is compact (owner asked smaller)", /\.topbar-center \.topbar-mark \{\s*width: 22px/.test((await import("node:fs")).readFileSync(new URL("../src/refresh.css", import.meta.url), "utf8")));
 
   t.type("rencanakan perjalanan");
   t.click(d.querySelector(".composer .send-btn"));

@@ -13,8 +13,8 @@ const TABS: { id: TabId; icon: ComponentType<{ size?: number }>; labelKey: strin
 
 /**
  * The bottom tab bar that replaced the sidebar: four destinations, always
- * in thumb reach. "Chat" is an action as much as a place — tapping it
- * starts a new empty conversation.
+ * in thumb reach. "Chat" is a place — tapping it opens the chat list; a
+ * new conversation starts from the Dashboard's button, not from the tab.
  */
 export function TabBar({ tab, onTab }: { tab: TabId; onTab: (tab: TabId) => void }) {
   return (
