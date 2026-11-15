@@ -3681,3 +3681,70 @@ body {
   justify-content: flex-start;
   margin-top: 10px;
 }
+
+/* Stage 2.2 glow: the card breathes — panning border, soft halo, live dot. */
+.dash-card-wrap {
+  position: relative;
+  z-index: 0;
+  background-size: 200% 200%;
+  animation: dash-border-pan 7s ease-in-out infinite alternate;
+  box-shadow: 0 12px 34px color-mix(in srgb, var(--ember) 13%, transparent);
+}
+.dash-card-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -12px;
+  z-index: -1;
+  border-radius: 26px;
+  background: radial-gradient(
+    60% 90% at 50% 0%,
+    color-mix(in srgb, var(--ember) 38%, transparent),
+    transparent 70%
+  );
+  filter: blur(16px);
+  opacity: 0.35;
+  pointer-events: none;
+  animation: dash-glow-breathe 5s ease-in-out infinite alternate;
+}
+@keyframes dash-border-pan {
+  from {
+    background-position: 0% 0%;
+  }
+  to {
+    background-position: 100% 100%;
+  }
+}
+@keyframes dash-glow-breathe {
+  from {
+    opacity: 0.22;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 0.5;
+    transform: scale(1.02);
+  }
+}
+.dash-ready-dot {
+  animation: dash-dot-pulse 2.4s ease-out infinite;
+}
+@keyframes dash-dot-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(127, 201, 107, 0.45);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(127, 201, 107, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(127, 201, 107, 0);
+  }
+}
+.dash-ready.setup .dash-ready-dot {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dash-card-wrap,
+  .dash-card-wrap::before,
+  .dash-ready-dot {
+    animation: none;
+  }
+}
