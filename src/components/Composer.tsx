@@ -220,7 +220,7 @@ export function Composer({
     if (!files) return;
     setAttachError(null);
     for (const file of Array.from(files)) {
-      if (file.size > 8 * 1024 * 1024) {
+      if (file.size > 40 * 1024 * 1024) {
         setAttachError(t("composer.tooBig", { name: file.name }));
         continue;
       }
@@ -367,7 +367,7 @@ export function Composer({
             type="file"
             multiple
             hidden
-            accept="image/*,.txt,.md,.json,.js,.jsx,.ts,.tsx,.py,.c,.cpp,.h,.hpp,.cs,.go,.rs,.java,.kt,.rb,.php,.sh,.sql,.yml,.yaml,.toml,.html,.css,.xml,.csv,.log"
+            accept="image/*,.txt,.md,.json,.js,.jsx,.ts,.tsx,.py,.c,.cpp,.h,.hpp,.cs,.go,.rs,.java,.kt,.rb,.php,.sh,.sql,.yml,.yaml,.toml,.html,.css,.xml,.csv,.log,.zip"
             onChange={(e) => addFiles(e.target.files)}
           />
           {/*

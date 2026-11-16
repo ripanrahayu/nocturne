@@ -68,6 +68,101 @@ export function downloadFile(name: string, content: string, mime = "text/markdow
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const TEXT_FILE_RE =
+  /\.(md|txt|json|js|jsx|ts|tsx|py|c|cpp|h|hpp|cs|go|rs|java|kt|rb|php|sh|sql|yml|yaml|toml|html|css|xml|csv|log)$/i;
+
+/** How much of a file's text is attached. The text rides along in every
+ * later request of the conversation and in the on-device store, so a file
+ * can be accepted at 40 MB while the model still reads a bounded part. */
+const ATTACH_TEXT_CAP = 200_000;
+
+interface ZipEntryInfo {
+  name: string;
+  method: number;
+  compSize: number;
+  size: number;
+  localOffset: number;
+}
+
+/** The central directory of a zip, without touching the file data. */
+function zipEntries(buf: ArrayBuffer): ZipEntryInfo[] {
+  const dv = new DataView(buf);
+  const u8 = new Uint8Array(buf);
+  let eocd = -1;
+  const scan = Math.max(0, buf.byteLength - 65_558);
+  for (let i = buf.byteLength - 22; i >= scan; i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error("Could not read that zip file");
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const dec = new TextDecoder();
+  const out: ZipEntryInfo[] = [];
+  for (let n = 0; n < count; n++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const nameLen = dv.getUint16(p + 28, true);
+    const extraLen = dv.getUint16(p + 30, true);
+    const commentLen = dv.getUint16(p + 32, true);
+    out.push({
+      name: dec.decode(u8.subarray(p + 46, p + 46 + nameLen)),
+      method: dv.getUint16(p + 10, true),
+      compSize: dv.getUint32(p + 20, true),
+      size: dv.getUint32(p + 24, true),
+      localOffset: dv.getUint32(p + 42, true),
+    });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return out;
+}
+
+async function zipEntryBytes(buf: ArrayBuffer, e: ZipEntryInfo): Promise<Uint8Array> {
+  const dv = new DataView(buf);
+  const nameLen = dv.getUint16(e.localOffset + 26, true);
+  const extraLen = dv.getUint16(e.localOffset + 28, true);
+  const start = e.localOffset + 30 + nameLen + extraLen;
+  const raw = new Uint8Array(buf, start, e.compSize);
+  if (e.method === 0) return raw;
+  if (e.method === 8) {
+    const stream = new Blob([raw as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  throw new Error("Unsupported zip compression");
+}
+
+/**
+ * A zip becomes text the model can read: the archive listing, then the
+ * contents of its text files until the attach budget runs out. Binary
+ * files are named in the listing but not inlined — no chat model can read
+ * them anyway, and pretending otherwise would just burn the budget.
+ */
+async function zipToText(file: File): Promise<string> {
+  const buf = await file.arrayBuffer();
+  const entries = zipEntries(buf).filter((e) => !e.name.endsWith("/"));
+  const dec = new TextDecoder();
+  let out = `Archive: ${file.name} — ${entries.length} file${entries.length === 1 ? "" : "s"}\n`;
+  for (const e of entries) out += `- ${e.name} (${e.size} bytes)\n`;
+  let budget = ATTACH_TEXT_CAP;
+  for (const e of entries) {
+    if (budget <= 0) break;
+    if (!TEXT_FILE_RE.test(e.name) || e.size > 5 * 1024 * 1024) continue;
+    try {
+      const bytes = await zipEntryBytes(buf, e);
+      if (bytes.subarray(0, 512).includes(0)) continue;
+      const text = dec.decode(bytes);
+      const clipped = text.length > budget ? text.slice(0, budget) : text;
+      out += `\n<file path="${e.name}">\n${clipped}\n</file>`;
+      if (clipped.length < text.length) out += `\n[truncated — ${e.name} is longer than the remaining attach budget]`;
+      budget -= clipped.length;
+    } catch {
+      /* one unreadable entry must not sink the whole archive */
+    }
+  }
+  return out;
+}
+
 export function readFileAsAttachment(file: File): Promise<{
   id: string;
   name: string;
@@ -78,11 +173,18 @@ export function readFileAsAttachment(file: File): Promise<{
 }> {
   return new Promise((resolve, reject) => {
     const id = Math.random().toString(36).slice(2, 10);
-    const isText =
-      file.type.startsWith("text/") ||
-      /\.(md|txt|json|js|jsx|ts|tsx|py|c|cpp|h|hpp|cs|go|rs|java|kt|rb|php|sh|sql|yml|yaml|toml|html|css|xml|csv|log)$/i.test(
-        file.name,
-      );
+    const isText = file.type.startsWith("text/") || TEXT_FILE_RE.test(file.name);
+    const isZip =
+      /\.zip$/i.test(file.name) ||
+      file.type === "application/zip" ||
+      file.type === "application/x-zip-compressed";
+
+    if (isZip) {
+      zipToText(file)
+        .then((text) => resolve({ id, name: file.name, mime: "application/zip", size: file.size, text }))
+        .catch(reject);
+      return;
+    }
 
     if (file.type.startsWith("image/")) {
       const reader = new FileReader();
@@ -110,7 +212,11 @@ export function readFileAsAttachment(file: File): Promise<{
           name: file.name,
           mime: file.type || "text/plain",
           size: file.size,
-          text: text.slice(0, 200_000),
+          text:
+            text.length > ATTACH_TEXT_CAP
+              ? text.slice(0, ATTACH_TEXT_CAP) +
+                `\n[truncated — the file has ${text.length} characters; the first ${ATTACH_TEXT_CAP} are attached]`
+              : text,
         });
       };
       reader.onerror = () => reject(reader.error);
