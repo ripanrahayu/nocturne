@@ -5,8 +5,6 @@ import { clockTime, copyText, downloadFile, formatCost, formatTokens, relativeTi
 import { ReplyClock } from "./ReplyClock";
 import { ProgressiveText } from "./ProgressiveText";
 import { modelInfo } from "../lib/providers";
-import type { Conversation } from "../lib/types";
-import { siblingIndex, siblingsOf } from "../lib/tree";
 import {
   IconArrowDown,
   IconCheck,
@@ -46,7 +44,11 @@ function countWords(text: string): number {
 }
 
 interface Props {
-  conversation: Conversation;
+  /** this message's branch siblings as a pipe-joined id list, plus its index
+   * in it — strings and numbers, so the memo survives store rebuilds that
+   * hand every message a fresh conversation object */
+  siblingKey: string;
+  siblingIdx: number;
   message: Message;
   isStreaming: boolean;
   isLast: boolean;
@@ -58,7 +60,7 @@ interface Props {
   onSavePreset: (text: string) => void;
   /** read this reply aloud; owned by the app so only one reply speaks at a time */
   speaking?: boolean;
-  onSpeak?: (text: string) => void;
+  onSpeak?: (id: string, text: string) => void;
   onStopSpeak?: () => void;
   /** suggested next questions, shown under the newest answer only */
   followUps?: string[];
@@ -70,12 +72,13 @@ interface Props {
   onPushCode?: (lang: string, code: string) => void;
   /** The reply hit the token ceiling and can be picked up where it stopped. */
   truncated?: boolean;
-  onContinue?: () => void;
+  onContinue?: (id: string) => void;
   onFollowUp?: (question: string) => void;
 }
 
 function MessageViewInner({
-  conversation,
+  siblingKey,
+  siblingIdx,
   message,
   isStreaming,
   isLast,
@@ -123,13 +126,13 @@ function MessageViewInner({
   };
 
   const meta = message.model ? modelInfo(message.model) : null;
-  const siblings = siblingsOf(conversation, message);
-  const idx = siblingIndex(conversation, message);
-  const hasSiblings = siblings.length > 1;
+  const siblingIds = siblingKey.split("|");
+  const idx = siblingIdx;
+  const hasSiblings = siblingIds.length > 1;
 
   const step = (delta: number) => {
-    const next = siblings[idx + delta];
-    if (next) onSwitchBranch(next.id);
+    const next = siblingIds[idx + delta];
+    if (next) onSwitchBranch(next);
   };
 
   return (
@@ -159,12 +162,12 @@ function MessageViewInner({
               ‹
             </button>
             <span className="branch-count">
-              {idx + 1}/{siblings.length}
+              {idx + 1}/{siblingIds.length}
             </span>
             <button
               className="branch-arrow"
               onClick={() => step(1)}
-              disabled={idx >= siblings.length - 1}
+              disabled={idx >= siblingIds.length - 1}
               aria-label={t("msg.nextVersion")}
             >
               ›
@@ -315,7 +318,7 @@ function MessageViewInner({
             {copied ? t("reply.copied") : t("reply.copy")}
           </button>
           {truncated && !isStreaming && isLast && onContinue && (
-            <button className="act continue-btn" onClick={onContinue} title={t("reply.continueHint")}>
+            <button className="act continue-btn" onClick={() => onContinue(message.id)} title={t("reply.continueHint")}>
               <IconArrowDown size={13} />
               {t("reply.continue")}
             </button>
@@ -343,7 +346,7 @@ function MessageViewInner({
           {message.role === "assistant" && !isStreaming && (onSpeak || onStopSpeak) && (
             <button
               className={`act speak-btn${speaking ? " on" : ""}`}
-              onClick={() => (speaking ? onStopSpeak?.() : onSpeak?.(message.content))}
+              onClick={() => (speaking ? onStopSpeak?.() : onSpeak?.(message.id, message.content))}
               title={speaking ? t("reply.stopSpeak") : t("reply.speak")}
               aria-pressed={speaking}
             >

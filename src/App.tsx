@@ -32,7 +32,7 @@ import { fetchModels } from "./lib/models";
 import type { Attachment, Message, Settings } from "./lib/types";
 import { copyText, downloadFile } from "./lib/utils";
 import { streamChat } from "./lib/api";
-import { headAt, pathFromHead } from "./lib/tree";
+import { headAt, pathFromHead, siblingIndex, siblingsOf } from "./lib/tree";
 import { useSync } from "./lib/sync";
 import { isOwnerEmail, isPrivateInstance } from "./lib/env";
 import { getLang, SPEECH_TAG, t } from "./lib/i18n";
@@ -143,6 +143,7 @@ function Toast({ text }: { text: string }) {
   return <div className="toast">{text}</div>;
 }
 
+const EMPTY_FOLLOWUPS: string[] = [];
 const DISMISSED_KEY = "nocturne.artifacts.dismissed.v1";
 const HOME_SEEN_KEY = "nocturne.home.seen.v1";
 
@@ -1107,6 +1108,40 @@ export default function App() {
     },
     [store],
   );
+  /*
+   * The remaining MessageView props, kept stable the same way. The push and
+   * follow-up handlers used to be inline arrows at the call site — a fresh
+   * identity every render, which silently disabled MessageView's memo and
+   * made every stream token (and every tab switch) re-render, re-parse and
+   * re-highlight the whole thread. The push handlers read the conversation
+   * through a ref so their identity never moves at all.
+   */
+  const conversationRef = useRef(conversation);
+  conversationRef.current = conversation;
+  const onFollowUpMessage = useCallback(
+    (q: string) => {
+      void send(q, []);
+    },
+    [send],
+  );
+  const onPushMessageStable = useCallback((text: string) => {
+    const c = conversationRef.current;
+    if (!c) return;
+    setPushTarget({
+      title: c.title,
+      content: text,
+      defaultPath: `${repoNameFrom(c.title)}.md`,
+    });
+  }, []);
+  const onPushCodeStable = useCallback((lang: string, code: string) => {
+    const c = conversationRef.current;
+    if (!c) return;
+    setPushTarget({
+      title: c.title,
+      content: code,
+      defaultPath: fileNameForLang(lang),
+    });
+  }, []);
 
   const artifactBlocks = useMemo(
     () =>
@@ -1538,7 +1573,8 @@ export default function App() {
                 )}
                 <MessageView
                   key={m.id}
-                  conversation={conversation!}
+                  siblingKey={siblingsOf(conversation!, m).map((s) => s.id).join("|")}
+                  siblingIdx={siblingIndex(conversation!, m)}
                   message={m}
                   isStreaming={streamId === m.id}
                   isLast={m.id === lastAssistantId}
@@ -1554,10 +1590,10 @@ export default function App() {
                    * other is live leaves the mic strip on screen forever. The
                    * mic lives inside Composer, so this raises a flag it watches.
                    */
-                  onSpeak={(text) => onSpeakMessage(m.id, text)}
+                  onSpeak={onSpeakMessage}
                   onStopSpeak={speech.stop}
-                  followUps={suggestions}
-                  onFollowUp={(q) => void send(q, [])}
+                  followUps={m.id === lastAssistantId ? suggestions : EMPTY_FOLLOWUPS}
+                  onFollowUp={onFollowUpMessage}
                   /*
                    * Every provider spells this differently and nothing
                    * normalises it: Anthropic sends "max_tokens", the
@@ -1569,23 +1605,11 @@ export default function App() {
                   truncated={
                     m.stopReason === "max_tokens" || m.stopReason === "length"
                   }
-                  onContinue={() => continueReply(m.id)}
+                  onContinue={continueReply}
                   onSave={onSaveMessage}
                   onSavePreset={onSavePresetMessage}
-                  onPushMessage={(text) =>
-                    setPushTarget({
-                      title: conversation!.title,
-                      content: text,
-                      defaultPath: `${repoNameFrom(conversation!.title)}.md`,
-                    })
-                  }
-                  onPushCode={(lang, code) =>
-                    setPushTarget({
-                      title: conversation!.title,
-                      content: code,
-                      defaultPath: fileNameForLang(lang),
-                    })
-                  }
+                  onPushMessage={onPushMessageStable}
+                  onPushCode={onPushCodeStable}
                 />
                 </Fragment>
                 );
