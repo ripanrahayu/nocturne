@@ -288,10 +288,24 @@ export function useSync({
           const byId = new Map(local.map((c) => [c.id, c]));
           for (const doc of remote) {
             const existing = byId.get(doc.conversation_id);
-            if (!existing || (doc.updated_at ?? 0) > existing.updatedAt) {
-              const restored = doc.payload as Conversation;
-              if (restored && restored.id && restored.messages) byId.set(doc.conversation_id, restored);
+            const restored = doc.payload as Conversation;
+            if (!restored || !restored.id || !restored.messages) continue;
+            if (!existing) {
+              byId.set(doc.conversation_id, restored);
+              continue;
             }
+            if ((doc.updated_at ?? 0) <= existing.updatedAt) continue;
+            /*
+             * A pull must never delete messages. A server copy can be
+             * newer by the clock yet older in content — pushed by a
+             * session whose own view was stale — and replacing the whole
+             * conversation on the timestamp alone can erase messages
+             * that exist only here. The remote copy takes over only
+             * when it holds every message the local one does.
+             */
+            const remoteIds = new Set(Object.keys(restored.messages));
+            const coversLocal = Object.keys(existing.messages).every((id) => remoteIds.has(id));
+            if (coversLocal) byId.set(doc.conversation_id, restored);
           }
           applyRemote([...byId.values()].sort((a, b) => b.updatedAt - a.updatedAt), remotePresets, s.user.id);
         }
