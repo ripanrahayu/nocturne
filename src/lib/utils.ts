@@ -254,6 +254,28 @@ export function clockTime(ts: number): string {
 }
 
 /**
+ * The answer part of a reply, with any <think>…</think> reasoning removed.
+ *
+ * Mirrors splitThinking in markdown.tsx (which also collects the blocks for
+ * display); this copy lives here, dependency-free, because the send path
+ * needs it too: the garble check below must judge the answer, not the
+ * reasoning. Reasoning models think in whatever language they like —
+ * DeepSeek's often mixes in Chinese — and counting that against the answer
+ * throws away perfectly good replies.
+ */
+export function stripThinking(text: string): string {
+  // Closed blocks first.
+  let answer = text.replace(/<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/gi, "");
+  // An opening tag with no closing tag yet (streaming, or a reply that ran
+  // out of room mid-thought): everything from the tag on is reasoning.
+  const open = answer.match(/<think(?:ing)?>([\s\S]*)$/i);
+  if (open) answer = answer.slice(0, open.index);
+  // A closing tag with no opener: everything before it was reasoning.
+  answer = answer.replace(/[\s\S]*?<\/think(?:ing)?>/gi, "");
+  return answer;
+}
+
+/**
  * Whether a reply has fallen apart.
  *
  * A model can start coherent and then derail into mixed-script word salad —
