@@ -391,6 +391,19 @@ export default function App() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [thread.length, thread[thread.length - 1]?.content, conversation?.id]);
 
+  /*
+   * Entering a chat lands on its newest message. The workspace is hidden
+   * (not unmounted) while the list or another tab is up, and a hidden
+   * scroller loses its position — without this, coming back to a chat
+   * dropped the reader at the very first message instead of the latest.
+   */
+  useEffect(() => {
+    if (!chatOpen) return;
+    pinnedToBottom.current = true;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [chatOpen, conversation?.id]);
+
   useEffect(() => {
     if (!conversation) return;
     document.title =
