@@ -69,6 +69,7 @@ export function useSync({
   const storeRef = useRef(store);
   storeRef.current = store;
   const inFlight = useRef(false);
+  const inFlightSince = useRef(0);
   const lastPushed = useRef(new Map<string, number>());
 
   const plan: Plan = {
@@ -221,8 +222,16 @@ export function useSync({
 
   const runSync = useCallback(
     async (direction: "both" | "push" = "both") => {
-      if (!session || inFlight.current || !sb.isConfigured()) return;
+      if (!session || !sb.isConfigured()) return;
+      /*
+       * A sync orphaned by a frozen or discarded tab can leave the flag set
+       * with nobody ever clearing it — every later run, including the manual
+       * "Sync now", then no-ops and the status sticks at "Syncing…". A run
+       * older than a minute is stale by definition: clear the way.
+       */
+      if (inFlight.current && Date.now() - inFlightSince.current < 60_000) return;
       inFlight.current = true;
+      inFlightSince.current = Date.now();
       setSync("syncing");
       setError(null);
 
@@ -327,17 +336,25 @@ export function useSync({
     };
   }, [store.conversations, store.presets, session, runSync]);
 
-  // Pull on sign-in, on tab focus, and when the network comes back.
+  // Pull on sign-in, on tab focus, when the tab becomes visible again, and
+  // when the network comes back. On Android, returning from Recents fires
+  // visibilitychange reliably but window focus only sometimes — focus alone
+  // left the app showing a stale sync state until the next sign-in.
   useEffect(() => {
     if (!session) return;
     void runSync("both");
     const onFocus = () => void runSync("both");
     const onOnline = () => void runSync("both");
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void runSync("both");
+    };
     window.addEventListener("focus", onFocus);
     window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisible);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, store.owner]);

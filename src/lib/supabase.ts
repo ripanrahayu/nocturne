@@ -83,17 +83,34 @@ async function request<T>(
   };
   if (init.token) headers.Authorization = `Bearer ${init.token}`;
 
-  const res = await fetch(`${SUPABASE_URL}${path}`, { ...init, headers });
-  const text = await res.text();
-  const body = text ? safeJson(text) : null;
+  /*
+   * Every request gets a deadline. A fetch with no timeout can hang forever
+   * when Android freezes or discards the tab mid-request — the promise never
+   * settles, the sync flag never clears, and the app sits on "Syncing…"
+   * until the next full sign-in. Aborting turns the hang into an ordinary
+   * failure the callers already know how to surface and retry.
+   */
+  const ctrl = init.signal ? null : new AbortController();
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 45_000) : undefined;
+  try {
+    const res = await fetch(`${SUPABASE_URL}${path}`, {
+      ...init,
+      headers,
+      signal: init.signal ?? ctrl?.signal,
+    });
+    const text = await res.text();
+    const body = text ? safeJson(text) : null;
 
-  if (!res.ok) {
-    const msg =
-      (body && (body.msg || body.error_description || body.error || body.message)) ||
-      `Request failed (${res.status})`;
-    throw new SupabaseError(String(msg), res.status);
+    if (!res.ok) {
+      const msg =
+        (body && (body.msg || body.error_description || body.error || body.message)) ||
+        `Request failed (${res.status})`;
+      throw new SupabaseError(String(msg), res.status);
+    }
+    return body as T;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
   }
-  return body as T;
 }
 
 function safeJson(text: string): any {
