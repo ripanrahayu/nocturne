@@ -2,6 +2,7 @@ import type { Message, ProviderConfig, Settings, Usage } from "./types";
 import { effortValue, priceFor, PROVIDERS } from "./providers";
 import { ensureFresh, loadSession } from "./supabase";
 import { looksGarbled } from "./utils";
+import { slimMessagesForSend } from "./payload";
 
 export interface StreamHandlers {
   /** The reply finished but reads as garbage; the caller should discard it. */
@@ -45,7 +46,10 @@ function apiKeyFor(settings: Settings): string {
 /** Strip our own extra fields down to what each API expects. */
 function toApiMessages(messages: Message[], provider: ProviderConfig, historyLimit: number) {
   const limit = historyLimit > 0 ? messages.slice(-historyLimit * 2) : messages;
-  return limit
+  // Slim the outgoing copy (never the stored chat): old image data and the
+  // bodies of big attachments/code blocks become stubs, so a long, heavy
+  // conversation stays under the host's request-size limit. See payload.ts.
+  return slimMessagesForSend(limit)
     .filter(
       (m) =>
         !m.error &&
