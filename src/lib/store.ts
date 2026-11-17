@@ -244,6 +244,35 @@ function load(owner: string | null): Store {
   return { conversations: [], presets: [], currentId: null, settings: DEFAULT_SETTINGS, saved: [], owner };
 }
 
+/*
+ * The store copy with old image attachments emptied. Image data is the
+ * quota bomb: every screenshot the user attaches is stored base64 inside
+ * its message, forever, and a long chat plus a full synced library sails
+ * past the browser's storage limit. The send path already drops old
+ * images (payload.ts), so an old attachment's pixels are never used
+ * again — only its name and size matter for display. The newest message
+ * of each conversation keeps its data: it is the one a continued chat
+ * still sends. Only the serialized copy is slimmed; the live store in
+ * memory is untouched.
+ */
+function withoutOldImageData(store: Store): Store {
+  return {
+    ...store,
+    conversations: store.conversations.map((c) => ({
+      ...c,
+      messages: Object.fromEntries(
+        Object.entries(c.messages).map(([id, m]) => {
+          if (id === c.headId || !m.attachments?.length) return [id, m];
+          const attachments = m.attachments.map((a) =>
+            a.data && a.mime.startsWith("image/") ? { ...a, data: undefined } : a,
+          );
+          return [id, { ...m, attachments }];
+        }),
+      ),
+    })),
+  };
+}
+
 function persist(store: Store): void {
   const owner = store.owner ?? null;
   try {
@@ -251,15 +280,31 @@ function persist(store: Store): void {
   } catch {
     /* quota — the store write below reports nothing either */
   }
+  const key = storeKeyFor(owner);
   try {
-    window.localStorage.setItem(storeKeyFor(owner), JSON.stringify(store));
+    window.localStorage.setItem(key, JSON.stringify(store));
+    return;
   } catch {
-    try {
-      const trimmed: Store = { ...store, conversations: store.conversations.slice(0, 20) };
-      window.localStorage.setItem(storeKeyFor(owner), JSON.stringify(trimmed));
-    } catch {
-      /* out of quota — nothing sensible left to do */
-    }
+    /* over quota — fall through to the slimmed copies */
+  }
+  /*
+   * Before dropping whole conversations, drop the bytes that do not
+   * matter. The old fallback went straight to slicing the list, and
+   * when even that did not fit it gave up silently: messages written
+   * afterwards lived only in the tab's memory and vanished with it.
+   */
+  const slim = withoutOldImageData(store);
+  try {
+    window.localStorage.setItem(key, JSON.stringify(slim));
+    return;
+  } catch {
+    /* still too big — last resort below */
+  }
+  try {
+    const trimmed: Store = { ...slim, conversations: slim.conversations.slice(0, 20) };
+    window.localStorage.setItem(key, JSON.stringify(trimmed));
+  } catch {
+    /* out of quota — nothing sensible left to do */
   }
 }
 
