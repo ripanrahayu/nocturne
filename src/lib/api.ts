@@ -1,12 +1,9 @@
 import type { Message, ProviderConfig, Settings, Usage } from "./types";
 import { effortValue, priceFor, PROVIDERS } from "./providers";
 import { ensureFresh, loadSession } from "./supabase";
-import { looksGarbled, stripThinking } from "./utils";
 import { slimMessagesForSend } from "./payload";
 
 export interface StreamHandlers {
-  /** The reply finished but reads as garbage; the caller should discard it. */
-  onGarbled?: () => void;
   onDelta: (text: string) => void;
   onUsage: (usage: Usage) => void;
   onDone: (stopReason?: string) => void;
@@ -361,9 +358,7 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
         costUsd: priceFor(req.model, json.usage?.prompt_tokens ?? 0, json.usage?.completion_tokens ?? 0),
       };
       h.onUsage(usage);
-      const whole = String(json.choices?.[0]?.message?.content ?? "");
       h.onDone(json.choices?.[0]?.finish_reason);
-      if (h.onGarbled && looksGarbled(stripThinking(whole))) h.onGarbled();
     }
     return;
   }
@@ -373,27 +368,9 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
   let inputTokens = 0;
   let outputTokens = 0;
   let stopReason: string | undefined;
-  // Kept only so the finished reply can be sanity-checked. A model can answer
-  // cleanly for a paragraph and then derail into mixed-script noise; the user
-  // should be told rather than handed the noise as if it were an answer.
-  let seen = "";
-  /*
-   * A derailed reply can be spotted long before the model runs out of room.
-   * Waiting for the turn to end means paying for every remaining token of
-   * noise — the derailed calls on this account burned 4,096 output tokens
-   * each. Checking as the text arrives lets the request be cut short, which is
-   * the difference between a few wasted cents and a wasted balance.
-   *
-   * The check is throttled: it walks the whole buffer, so running it on every
-   * delta would cost more than the tokens it saves.
-   */
-  let nextGarbledCheck = 400;
-  let derailed = false;
-
   const finish = (reason?: string) => {
     h.onUsage({ inputTokens, outputTokens, costUsd: priceFor(req.model, inputTokens, outputTokens) });
     h.onDone(reason);
-    if (reason !== "aborted" && h.onGarbled && (derailed || looksGarbled(stripThinking(seen)))) h.onGarbled();
   };
 
   try {
@@ -432,36 +409,6 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
         const delta = choice?.delta?.content;
         if (typeof delta === "string" && delta) h.onDelta(delta);
         if (choice?.finish_reason) stopReason = choice.finish_reason;
-        if (choice?.delta?.content) seen += choice.delta.content;
-
-        /*
-         * Cut the request off the moment the reply is clearly derailed. The
-         * server is still generating; aborting stops the billing for tokens
-         * nobody will ever read.
-         *
-         * The check judges the answer only (stripThinking): a reasoning
-         * model's <think> block may mix scripts freely — DeepSeek thinks in
-         * Chinese half the time — and counting that here discarded clean
-         * answers whole.
-         */
-        if (!derailed && seen.length >= nextGarbledCheck) {
-          nextGarbledCheck = seen.length + 400;
-          if (looksGarbled(stripThinking(seen))) {
-            derailed = true;
-            h.onGarbled?.();
-            h.onUsage({
-              inputTokens,
-              outputTokens,
-              costUsd: priceFor(req.model, inputTokens, outputTokens),
-            });
-            /*
-             * Cancelling the reader closes the connection, which is what tells
-             * the server to stop generating. Merely leaving the loop would
-             * leave it producing tokens nobody will read, and they are billed.
-             */
-            return;
-          }
-        }
         if (evt.error) {
           h.onError(evt.error.message ?? "Stream error");
           return;

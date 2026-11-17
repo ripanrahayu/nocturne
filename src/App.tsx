@@ -90,13 +90,6 @@ import { useSpeech } from "./lib/speech";
 import { followUps } from "./lib/followups";
 
 /**
- * Shown when a model derails mid-answer. The text is discarded rather than
- * kept: a wall of mixed-script noise is not a reply, and leaving it there
- * makes the conversation look broken for anyone reading it later.
- */
-const garbledMessage = () => t("error.garbledReply");
-
-/**
  * Shown when the model spent its whole output budget before writing anything.
  * Long logs make reasoning models think past the limit; the fix is a shorter
  * question or a model that answers directly, not a retry of the same thing.
@@ -556,12 +549,6 @@ export default function App() {
            */
           onRateLimit: (info) =>
             setRateLeft({ remaining: info.remaining, limit: info.limit, resetAt: info.resetAt }),
-          // Checked after the stream ends: a garbled reply is not a reply, and
-          // keeping it as one wastes the next person's read.
-          onGarbled: () => {
-            turnFailed = true;
-            store.updateMessage(convId, assistantId, { error: garbledMessage(), content: "" });
-          },
         },
       );
 
@@ -676,10 +663,6 @@ export default function App() {
               stopReason,
               error: isLengthStop(stopReason) && !turnText.trim() ? budgetMessage() : undefined,
             });
-          },
-          onGarbled: () => {
-            turnFailed = true;
-            store.updateMessage(conversation.id, assistantId, { error: garbledMessage(), content: "" });
           },
           onError: (message) => {
             turnFailed = true;
@@ -812,11 +795,6 @@ export default function App() {
           onError: (message) => {
             failed = true;
             showToast(message.split("\n")[0].slice(0, 160));
-          },
-          onGarbled: () => {
-            failed = true;
-            extra = "";
-            showToast(t("reply.continueGarbled"));
           },
         },
       );
