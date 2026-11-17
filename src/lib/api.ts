@@ -1,7 +1,7 @@
 import type { Message, ProviderConfig, Settings, Usage } from "./types";
 import { effortValue, priceFor, PROVIDERS } from "./providers";
 import { ensureFresh, loadSession } from "./supabase";
-import { looksGarbled } from "./utils";
+import { looksGarbled, stripThinking } from "./utils";
 import { slimMessagesForSend } from "./payload";
 
 export interface StreamHandlers {
@@ -363,7 +363,7 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
       h.onUsage(usage);
       const whole = String(json.choices?.[0]?.message?.content ?? "");
       h.onDone(json.choices?.[0]?.finish_reason);
-      if (h.onGarbled && looksGarbled(whole)) h.onGarbled();
+      if (h.onGarbled && looksGarbled(stripThinking(whole))) h.onGarbled();
     }
     return;
   }
@@ -393,7 +393,7 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
   const finish = (reason?: string) => {
     h.onUsage({ inputTokens, outputTokens, costUsd: priceFor(req.model, inputTokens, outputTokens) });
     h.onDone(reason);
-    if (reason !== "aborted" && h.onGarbled && (derailed || looksGarbled(seen))) h.onGarbled();
+    if (reason !== "aborted" && h.onGarbled && (derailed || looksGarbled(stripThinking(seen)))) h.onGarbled();
   };
 
   try {
@@ -438,10 +438,15 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
          * Cut the request off the moment the reply is clearly derailed. The
          * server is still generating; aborting stops the billing for tokens
          * nobody will ever read.
+         *
+         * The check judges the answer only (stripThinking): a reasoning
+         * model's <think> block may mix scripts freely — DeepSeek thinks in
+         * Chinese half the time — and counting that here discarded clean
+         * answers whole.
          */
         if (!derailed && seen.length >= nextGarbledCheck) {
           nextGarbledCheck = seen.length + 400;
-          if (looksGarbled(seen)) {
+          if (looksGarbled(stripThinking(seen))) {
             derailed = true;
             h.onGarbled?.();
             h.onUsage({
