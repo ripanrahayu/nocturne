@@ -19,11 +19,22 @@
  * shared test balance, nobody's money but the key owner's is spent here, so
  * any signed-in account may use its own key.
  *
+ * Responses API, not Chat Completions: on 27 Nov 2026 the pool disabled
+ * /v1/chat/completions outright ("本站已停用 /v1/chat/completions 接口，请改用
+ * /v1/responses"). The browser still speaks the OpenAI chat format, so this
+ * proxy translates in both directions — chat request → Responses request,
+ * Responses SSE/JSON → chat-completion SSE/JSON — and the frontend does not
+ * change. The translation follows the public Responses API shape
+ * (POST /v1/responses, `input` items, `instructions`, `max_output_tokens`,
+ * `store`, and the `response.output_text.delta` / `response.completed`
+ * streaming events); what Xingchi's pool does with it beyond that is only
+ * proven by a live call with a real key, which this proxy never has.
+ *
  * Deliberately dependency-free: no SDK, just fetch, so there is no supply
  * chain to audit.
  */
 
-const XINGCHI_URL = "https://api.xingchiapi.com/v1/chat/completions";
+const XINGCHI_URL = "https://api.xingchiapi.com/v1/responses";
 
 /** Models this proxy will forward. Anything else is refused before spending. */
 const ALLOWED_MODELS = new Set([
@@ -37,8 +48,8 @@ const ALLOWED_MODELS = new Set([
 
 /*
  * GPT-6 models report up to 128,000 output tokens. Cap a single request
- * there — the model's own ceiling — so a garbled max_tokens cannot ask for
- * more than the model can ever produce. The user's own setting still
+ * there — the model's own ceiling — so a garbled max_output_tokens cannot ask
+ * for more than the model can ever produce. The user's own setting still
  * decides below the cap.
  */
 const MAX_OUTPUT_TOKENS = 128000;
@@ -106,6 +117,256 @@ async function readBody(req) {
   const raw = Buffer.concat(chunks).toString("utf8");
   if (!raw) return {};
   return JSON.parse(raw);
+}
+
+/**
+ * Translate one chat message into a Responses input item.
+ *
+ * A plain string stays a plain string — the Responses API accepts it as the
+ * whole content of the item. A parts array (text + images, which is what the
+ * frontend sends when an attachment is present) becomes typed parts:
+ * text → input_text, image_url → input_image with the same URL. Anything
+ * else in a part is dropped rather than forwarded as a shape the pool may
+ * reject; a part with no usable content is dropped with it.
+ */
+function toInputItem(message) {
+  const role = message?.role;
+  if (role !== "user" && role !== "assistant" && role !== "system" && role !== "developer") {
+    return null;
+  }
+  const content = message?.content;
+  if (typeof content === "string") {
+    if (!content.trim()) return null;
+    return { role, content };
+  }
+  if (Array.isArray(content)) {
+    const parts = [];
+    for (const part of content) {
+      if (!part || typeof part !== "object") continue;
+      if (part.type === "text" && typeof part.text === "string" && part.text) {
+        parts.push({ type: "input_text", text: part.text });
+      } else if (
+        part.type === "image_url" &&
+        part.image_url &&
+        typeof part.image_url.url === "string" &&
+        part.image_url.url
+      ) {
+        parts.push({ type: "input_image", image_url: part.image_url.url });
+      }
+    }
+    if (!parts.length) return null;
+    return { role, content: parts };
+  }
+  return null;
+}
+
+/**
+ * Translate the chat request the browser sends into a Responses request.
+ *
+ * - system messages become `instructions` (the Responses API's own system
+ *   prompt); everything else becomes `input` items, in order.
+ * - max_tokens becomes max_output_tokens, capped at the model's ceiling.
+ * - temperature is forwarded when the client sent a real number; the
+ *   Responses API accepts it, and if this pool does not, its 400 names the
+ *   parameter instead of failing silently.
+ * - reasoning_effort (only ever sent for models that declare it) becomes
+ *   reasoning.effort, the Responses spelling.
+ * - stream_options is a Chat Completions field and is dropped: usage arrives
+ *   in the response.completed event instead.
+ * - store: false — Nocturne keeps its own history, so nothing needs to be
+ *   kept server-side, and some gateways refuse stored responses.
+ *
+ * Chat-only fields (messages, max_tokens, stream_options) are never
+ * forwarded; the upstream body is built from scratch, so a stray field the
+ * client adds later cannot leak through.
+ */
+function toResponsesRequest(body, model, maxTokens) {
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  const instructions = [];
+  const input = [];
+  for (const message of messages) {
+    if (message?.role === "system") {
+      const item = toInputItem(message);
+      if (item) {
+        instructions.push(typeof item.content === "string" ? item.content : "");
+      }
+      continue;
+    }
+    const item = toInputItem(message);
+    if (item) input.push(item);
+  }
+
+  const request = {
+    model,
+    ...(instructions.filter(Boolean).length
+      ? { instructions: instructions.filter(Boolean).join("\n\n") }
+      : {}),
+    input,
+    max_output_tokens: maxTokens,
+    stream: body.stream === true,
+    // Nocturne stores the conversation itself; nothing here needs keeping.
+    store: false,
+  };
+  if (typeof body.temperature === "number" && Number.isFinite(body.temperature)) {
+    request.temperature = body.temperature;
+  }
+  if (typeof body.reasoning_effort === "string" && body.reasoning_effort) {
+    request.reasoning = { effort: body.reasoning_effort };
+  }
+  return request;
+}
+
+/** Pull the answer text out of a Responses `output` array. */
+function responseText(output) {
+  const chunks = [];
+  for (const item of Array.isArray(output) ? output : []) {
+    if (!item || item.type !== "message") continue;
+    for (const part of Array.isArray(item.content) ? item.content : []) {
+      if (part?.type === "output_text" && typeof part.text === "string") {
+        chunks.push(part.text);
+      }
+    }
+  }
+  return chunks.join("");
+}
+
+/**
+ * A chat-completion chunk in the shape the browser already parses: usage
+ * rides on the final chunk, finish_reason "stop" closes the turn, and the
+ * stream ends with [DONE]. The frontend reads usage.prompt_tokens /
+ * completion_tokens, choices[0].delta.content and finish_reason from these.
+ */
+function chatChunk({ id, created, model, content, finishReason, usage }) {
+  const chunk = {
+    id,
+    object: "chat.completion.chunk",
+    created,
+    model,
+    choices: [{ index: 0, delta: content ? { content } : {}, finish_reason: finishReason ?? null }],
+  };
+  if (usage) {
+    chunk.usage = {
+      prompt_tokens: usage.input_tokens ?? 0,
+      completion_tokens: usage.output_tokens ?? 0,
+      total_tokens: usage.total_tokens ?? (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0),
+    };
+  }
+  return `data: ${JSON.stringify(chunk)}\n\n`;
+}
+
+/**
+ * Translate a Responses SSE stream into chat-completion SSE, writing chunks
+ * to `res` as they arrive.
+ *
+ * Upstream events arrive as `event: <type>` + `data: <json>` pairs, or as
+ * bare `data:` lines whose JSON carries its own `type`. Both are accepted,
+ * because gateways differ. Only two events produce output: a text delta
+ * becomes a content chunk, and response.completed becomes the closing chunk
+ * (finish_reason "stop" + usage). Everything else — created, in_progress,
+ * item/part bookkeeping, reasoning summaries, output_text.done — is
+ * bookkeeping the browser does not need and is dropped. A response.failed
+ * event becomes a chat error chunk, which the browser surfaces with onError.
+ * A bare `data: [DONE]` ends the stream early, as some gateways send one.
+ */
+async function translateStream(upstream, res, model) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let id = `chatcmpl-xingchi-${Date.now()}`;
+  let created = Math.floor(Date.now() / 1000);
+  let done = false;
+
+  const write = (text) => {
+    if (!done) res.write(text);
+  };
+
+  const finish = () => {
+    if (done) return;
+    done = true;
+    // Write directly: the guarded write() above refuses once done is set,
+    // and setting it first would swallow the very line that ends the stream.
+    res.write("data: [DONE]\n\n");
+  };
+
+  try {
+    for await (const raw of upstream.body) {
+      buffer += typeof raw === "string" ? raw : decoder.decode(raw, { stream: true });
+      let idx;
+      while ((idx = buffer.indexOf("\n\n")) !== -1) {
+        const block = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 2);
+        let eventType = "";
+        let data = "";
+        for (const line of block.split("\n")) {
+          const trimmed = line.trim();
+          if (trimmed.startsWith("event:")) eventType = trimmed.slice(6).trim();
+          else if (trimmed.startsWith("data:")) data = trimmed.slice(5).trim();
+          // ": ping" comment lines and anything else are ignored.
+        }
+        if (!data || data === "[DONE]") {
+          if (data === "[DONE]") finish();
+          continue;
+        }
+        let evt;
+        try {
+          evt = JSON.parse(data);
+        } catch {
+          continue; // a split line is reassembled by the buffer; anything else is noise
+        }
+        const type = eventType || evt.type || "";
+        if (type === "response.created" && evt.response?.id) {
+          id = `chatcmpl-${String(evt.response.id).replace(/^resp_/, "")}`;
+          if (typeof evt.response.created_at === "number") created = evt.response.created_at;
+        }
+        if (type === "response.output_text.delta" && typeof evt.delta === "string" && evt.delta) {
+          write(chatChunk({ id, created, model, content: evt.delta }));
+        }
+        if (type === "response.completed") {
+          const usage = evt.response?.usage ?? evt.usage ?? null;
+          write(chatChunk({ id, created, model, finishReason: "stop", usage }));
+          finish();
+        }
+        if (type === "response.failed" || type === "response.incomplete") {
+          const message =
+            evt.response?.error?.message || evt.error?.message || "The provider failed this request.";
+          write(`data: ${JSON.stringify({ error: { message: String(message) } })}\n\n`);
+          finish();
+        }
+        // Every other event is lifecycle bookkeeping; drop it.
+      }
+    }
+  } catch {
+    /* client hung up; the tokens were still spent, so nothing more to send */
+  } finally {
+    finish();
+    res.end();
+  }
+}
+
+/**
+ * Translate a non-streaming Responses JSON body into the chat-completion
+ * JSON the browser's non-streaming branch reads (choices[0].message.content
+ * and usage.prompt_tokens / completion_tokens).
+ */
+function toChatCompletion(response, model) {
+  const usage = response?.usage ?? {};
+  return {
+    id: response?.id ? `chatcmpl-${String(response.id).replace(/^resp_/, "")}` : `chatcmpl-xingchi-${Date.now()}`,
+    object: "chat.completion",
+    created: typeof response?.created_at === "number" ? response.created_at : Math.floor(Date.now() / 1000),
+    model,
+    choices: [
+      {
+        index: 0,
+        message: { role: "assistant", content: responseText(response?.output) },
+        finish_reason: response?.status === "completed" ? "stop" : response?.status ?? "stop",
+      },
+    ],
+    usage: {
+      prompt_tokens: usage.input_tokens ?? 0,
+      completion_tokens: usage.output_tokens ?? 0,
+      total_tokens: usage.total_tokens ?? (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0),
+    },
+  };
 }
 
 export default async function handler(req, res) {
@@ -204,13 +465,7 @@ export default async function handler(req, res) {
         authorization: `Bearer ${xingchiKey}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({
-        ...body,
-        model,
-        max_tokens: maxTokens,
-        // Let Xingchi report token usage so the cost of each call is visible.
-        stream_options: body.stream ? { include_usage: true } : undefined,
-      }),
+      body: JSON.stringify(toResponsesRequest(body, model, maxTokens)),
     });
   } catch (err) {
     return json(res, 502, { error: `Could not reach Xingchi: ${err.message}` });
@@ -222,6 +477,7 @@ export default async function handler(req, res) {
     const text = await upstream.text();
     let message = text;
     try {
+      // Responses errors carry the same {error:{message}} shape as chat.
       message = JSON.parse(text).error?.message || text;
     } catch {
       /* Xingchi sent plain text; use it as-is */
@@ -229,9 +485,7 @@ export default async function handler(req, res) {
     res.setHeader("cache-control", "no-store");
     /*
      * Translate the upstream status into the next step, because a bare 403
-     * from a pool reads as a broken app. Xingchi disabled Chat Completions
-     * for this pool before (Nov 2026); Minis works around it with the
-     * Responses API, which this proxy does not speak.
+     * from a pool reads as a broken app.
      */
     if (upstream.status === 401) {
       return json(res, 401, {
@@ -240,7 +494,7 @@ export default async function handler(req, res) {
     }
     if (upstream.status === 403) {
       return json(res, 403, {
-        error: "Xingchi refused this request. The pool may have Chat Completions disabled — Minis uses the Responses API for Xingchi, which this proxy does not speak yet.",
+        error: "Xingchi refused this request over the Responses API. The pool may not serve this model that way, or the key may lack access to it. Try another model in Settings → Xingchi.",
       });
     }
     if (upstream.status === 404) {
@@ -251,22 +505,31 @@ export default async function handler(req, res) {
     return json(res, upstream.status, { error: message || `Xingchi returned ${upstream.status}` });
   }
 
-  // Stream straight through: the browser gets tokens as Xingchi produces them.
-  res.setHeader("content-type", upstream.headers.get("content-type") || "text/event-stream");
-  res.setHeader("cache-control", "no-store");
-  res.setHeader("connection", "keep-alive");
-
-  if (!upstream.body) {
-    res.end();
+  // Streaming: translate Responses SSE into chat-completion SSE on the fly,
+  // so the browser gets tokens as Xingchi produces them.
+  if (body.stream === true) {
+    res.setHeader("content-type", "text/event-stream");
+    res.setHeader("cache-control", "no-store");
+    res.setHeader("connection", "keep-alive");
+    if (!upstream.body) {
+      res.end();
+      return;
+    }
+    await translateStream(upstream, res, model);
     return;
   }
-  try {
-    for await (const chunk of upstream.body) {
-      res.write(chunk);
-    }
-  } catch {
-    /* client hung up; the tokens were still spent, so nothing more to send */
-  } finally {
-    res.end();
+
+  // Non-streaming: translate the Responses JSON into a chat-completion JSON.
+  const responseJson = await upstream.json().catch(() => null);
+  if (!responseJson) {
+    return json(res, 502, { error: "Xingchi returned a response the proxy could not read." });
   }
+  if (responseJson.status === "failed" || responseJson.status === "incomplete") {
+    const message = responseJson.error?.message || "The provider failed this request.";
+    return json(res, 502, { error: String(message) });
+  }
+  res.setHeader("cache-control", "no-store");
+  res.statusCode = 200;
+  res.setHeader("content-type", "application/json; charset=utf-8");
+  res.end(JSON.stringify(toChatCompletion(responseJson, model)));
 }
