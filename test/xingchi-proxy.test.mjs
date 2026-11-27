@@ -9,6 +9,10 @@
  * the happy path, because a bug there spends the user's money or leaks a
  * credential rather than showing a wrong pixel.
  *
+ * The translation itself — chat request to Responses request, Responses SSE
+ * to chat SSE — is tested in test/xingchi-responses.test.mjs; this file pins
+ * the guards and the happy-path shape around it.
+ *
  * fetch is stubbed; nothing here talks to Xingchi or Supabase for real.
  */
 import handler from "../api/xingchi.js";
@@ -167,7 +171,8 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
 }
 
 {
-  // Oversized max_tokens must be clamped, never forwarded as asked.
+  // Oversized max_tokens must be clamped, never forwarded as asked — and it
+  // becomes max_output_tokens, the Responses spelling.
   const calls = stubFetch();
   const res = mockRes();
   await handler(
@@ -177,8 +182,14 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
   const xingchiCall = calls.find((c) => c.url.includes("xingchiapi"));
   const sent = xingchiCall ? JSON.parse(xingchiCall.init.body) : {};
   ok("forwards to Xingchi", !!xingchiCall);
+  ok("calls /v1/responses, not chat/completions", xingchiCall?.url.endsWith("/v1/responses"));
   // GPT-6 models report up to 128,000 output tokens: that is the cap.
-  ok("clamps max_tokens", sent.max_tokens === 128000, String(sent.max_tokens));
+  ok("clamps max_output_tokens", sent.max_output_tokens === 128000, String(sent.max_output_tokens));
+  ok("does not forward chat-only max_tokens", sent.max_tokens === undefined);
+  ok("does not forward chat-only messages", sent.messages === undefined);
+  ok("does not forward stream_options", sent.stream_options === undefined);
+  ok("asks for no server-side storage", sent.store === false);
+  ok("sends the conversation as input", Array.isArray(sent.input) && sent.input.length === 1);
   ok("uses the user's own key", xingchiCall?.init.headers.authorization === "Bearer sk-xingchi-test");
   ok("does not leak the session token to Xingchi", !JSON.stringify(sent).includes("good"));
   ok("does not leak the key into the body", !JSON.stringify(sent).includes("sk-xingchi-test"));
@@ -193,13 +204,14 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
 }
 
 {
-  // Xingchi disabled Chat Completions for this pool before. A bare 403 would
-  // read as a broken app; the proxy must name the likely cause.
+  // A pool that refuses the Responses call must say so plainly. The old
+  // message named Chat Completions; that endpoint is gone now, so the
+  // refusal names the Responses API instead.
   const calls = stubFetch({ xingchiOk: false, xingchiStatus: 403 });
   const res = mockRes();
   await handler(mockReq({ auth: "Bearer <redacted>", xingchiKey: key, body: goodBody }), res);
   ok("a refused pool comes back 403", res.statusCode === 403, String(res.statusCode));
-  ok("refusal names Chat Completions", /Chat Completions/.test(res.json?.error ?? ""), res.json?.error ?? "");
+  ok("refusal names the Responses API", /Responses API/.test(res.json?.error ?? ""), res.json?.error ?? "");
 }
 
 {
@@ -221,15 +233,26 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
 /* -------------------------------- happy path ------------------------------ */
 
 {
-  const calls = stubFetch({ xingchiBody: 'data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n' });
+  // The upstream stream is Responses SSE now; the browser must still receive
+  // chat-completion SSE, translated on the fly.
+  const calls = stubFetch({
+    xingchiBody:
+      'event: response.created\ndata: {"type":"response.created","response":{"id":"resp_1","created_at":1700000000}}\n\n' +
+      'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"hi"}\n\n' +
+      'event: response.completed\ndata: {"type":"response.completed","response":{"id":"resp_1","usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12}}}\n\n',
+  });
   const res = mockRes();
   await handler(mockReq({ auth: "Bearer <redacted>", xingchiKey: key, body: goodBody }), res);
   ok("streams a 200", res.statusCode === 200);
-  ok("body is passed through", res.text.includes("[DONE]"));
+  ok("delta arrives as a chat chunk", res.text.includes('"content":"hi"'));
+  ok("closing chunk carries finish_reason stop", res.text.includes('"finish_reason":"stop"'));
+  ok("closing chunk carries usage", res.text.includes('"prompt_tokens":10') && res.text.includes('"completion_tokens":2'));
+  ok("stream ends with [DONE]", res.text.includes("[DONE]"));
+  ok("no Responses event leaks through", !res.text.includes("response.output_text.delta"));
   ok("response is not cached", res.headers["cache-control"] === "no-store");
   ok("reports remaining quota", typeof res.headers["x-ratelimit-remaining"] === "string");
   const xingchiCall = calls.find((c) => c.url.includes("xingchiapi"));
-  ok("asks Xingchi for token usage", JSON.parse(xingchiCall.init.body).stream_options?.include_usage === true);
+  ok("asks for a Responses stream", JSON.parse(xingchiCall.init.body).stream === true);
 }
 
 {
