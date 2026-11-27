@@ -5,12 +5,14 @@
  * speaks the Responses API upstream while the browser still speaks chat
  * completions. These tests pin the translation in both directions:
  *
- *   request:  chat body  -> Responses body (instructions, input items,
- *               max_output_tokens, store:false, temperature, reasoning)
+ *   request:  chat body  -> Responses body (model, input, stream only —
+ *               the minimal shape coding clients send; system stays an
+ *               input item, nothing else is forwarded)
  *   stream:   Responses SSE -> chat-completion SSE (deltas, closing chunk
  *               with usage, [DONE]; lifecycle events dropped)
  *   no-stream: Responses JSON -> chat-completion JSON
- *   errors:   Responses error shape -> the same plain status mapping
+ *   errors:   Responses error shape -> the same plain status mapping, with
+ *               the pool's own reason quoted after the generic line
  *
  * fetch is stubbed; nothing here talks to Xingchi or Supabase for real.
  * Fixture key only: sk-xingchi-test.
@@ -163,21 +165,28 @@ function chatChunks(text) {
     res,
   );
   const sent = JSON.parse(calls.find((c) => c.url.includes("xingchiapi")).init.body);
-  ok("system becomes instructions", sent.instructions === "Be helpful.", sent.instructions);
+  ok(
+    "system stays in input as a system item, first",
+    JSON.stringify(sent.input?.[0]) === JSON.stringify({ role: "system", content: "Be helpful." }),
+    JSON.stringify(sent.input?.[0]),
+  );
   ok(
     "messages become input items in order",
     JSON.stringify(sent.input) ===
       JSON.stringify([
+        { role: "system", content: "Be helpful." },
         { role: "user", content: "hello" },
         { role: "assistant", content: "hi there" },
         { role: "user", content: "and?" },
       ]),
     JSON.stringify(sent.input),
   );
-  ok("max_tokens becomes max_output_tokens", sent.max_output_tokens === 32000, String(sent.max_output_tokens));
-  ok("temperature is forwarded", sent.temperature === 0.8, String(sent.temperature));
-  ok("stream is forwarded", sent.stream === true);
-  ok("store is false", sent.store === false);
+  ok("only model, input and stream are sent", JSON.stringify(Object.keys(sent).sort()) === '["input","model","stream"]', JSON.stringify(sent));
+  ok("no instructions field", sent.instructions === undefined);
+  ok("no max_output_tokens", sent.max_output_tokens === undefined);
+  ok("temperature is NOT forwarded", sent.temperature === undefined);
+  ok("no store flag", sent.store === undefined);
+  ok("no reasoning object", sent.reasoning === undefined);
   ok("chat-only fields are gone", sent.messages === undefined && sent.max_tokens === undefined && sent.stream_options === undefined);
 }
 
@@ -225,6 +234,41 @@ function chatChunks(text) {
 }
 
 {
+  // A system message in the middle of the conversation keeps its place:
+  // folding it into input must not reorder the turn.
+  const calls = stubFetch();
+  const res = mockRes();
+  await handler(
+    mockReq({
+      auth,
+      xingchiKey: key,
+      body: {
+        model,
+        stream: true,
+        messages: [
+          { role: "user", content: "first" },
+          { role: "system", content: "Behave." },
+          { role: "user", content: "second" },
+        ],
+      },
+    }),
+    res,
+  );
+  const sent = JSON.parse(calls.find((c) => c.url.includes("xingchiapi")).init.body);
+  ok(
+    "system keeps its position in input",
+    JSON.stringify(sent.input) ===
+      JSON.stringify([
+        { role: "user", content: "first" },
+        { role: "system", content: "Behave." },
+        { role: "user", content: "second" },
+      ]),
+    JSON.stringify(sent.input),
+  );
+  ok("still only model, input and stream", JSON.stringify(Object.keys(sent).sort()) === '["input","model","stream"]');
+}
+
+{
   const calls = stubFetch();
   const res = mockRes();
   await handler(
@@ -236,10 +280,9 @@ function chatChunks(text) {
     res,
   );
   const sent = JSON.parse(calls.find((c) => c.url.includes("xingchiapi")).init.body);
-  ok("reasoning_effort becomes reasoning.effort", sent.reasoning?.effort === "high", JSON.stringify(sent.reasoning));
-  ok("no instructions without a system message", sent.instructions === undefined);
+  ok("reasoning_effort is dropped", sent.reasoning === undefined, JSON.stringify(sent.reasoning));
+  ok("no max_output_tokens even without one asked", sent.max_output_tokens === undefined);
   ok("temperature omitted when not sent", sent.temperature === undefined);
-  ok("max_output_tokens defaults to the cap", sent.max_output_tokens === 128000, String(sent.max_output_tokens));
 }
 
 /* ------------------------- streaming translation -------------------------- */
@@ -431,8 +474,10 @@ const lifecycleStream =
 }
 
 {
-  // The pool's old Chinese message about chat/completions must never leak
-  // out as the 403 explanation now that the proxy speaks Responses.
+  // The pool's own reason is quoted after the generic line, so a refusal
+  // names its cause instead of hiding it. The generic prefix still leads:
+  // the proxy's own words never blame chat/completions, but the quoted
+  // upstream words may mention anything — that is the point of quoting.
   const calls = stubFetch({
     xingchiOk: false,
     xingchiStatus: 403,
@@ -447,7 +492,69 @@ const lifecycleStream =
   );
   ok("a refused pool comes back 403", res.statusCode === 403, String(res.statusCode));
   ok("refusal names the Responses API", /Responses API/.test(res.json?.error ?? ""), res.json?.error ?? "");
-  ok("stale chat/completions wording is gone", !/chat\/completions/.test(res.json?.error ?? ""));
+  ok(
+    "generic prefix leads the message",
+    (res.json?.error ?? "").startsWith("Xingchi refused this request over the Responses API"),
+    res.json?.error ?? "",
+  );
+  ok("upstream reason is quoted", /chat\/completions/.test(res.json?.error ?? ""), res.json?.error ?? "");
+}
+
+{
+  // A 403 with a specific upstream reason must show it, not only the
+  // generic "try another model" line.
+  const calls = stubFetch({
+    xingchiOk: false,
+    xingchiStatus: 403,
+    xingchiJson: { error: { message: "model gpt-6.1-sol is not enabled for responses", type: "forbidden" } },
+  });
+  const res = mockRes();
+  await handler(
+    mockReq({ auth, xingchiKey: key, body: { model, stream: true, messages: [{ role: "user", content: "hi" }] } }),
+    res,
+  );
+  ok("403 with detail comes back 403", res.statusCode === 403, String(res.statusCode));
+  ok("generic prefix is kept", /Xingchi refused this request/.test(res.json?.error ?? ""), res.json?.error ?? "");
+  ok(
+    "upstream detail is appended",
+    /model gpt-6.1-sol is not enabled for responses/.test(res.json?.error ?? ""),
+    res.json?.error ?? "",
+  );
+}
+
+{
+  // A gateway error page can be long; the quote is clipped, not dumped.
+  const longMessage = "x".repeat(350) + "TAILMARKER";
+  const calls = stubFetch({
+    xingchiOk: false,
+    xingchiStatus: 403,
+    xingchiJson: { error: { message: longMessage, type: "forbidden" } },
+  });
+  const res = mockRes();
+  await handler(
+    mockReq({ auth, xingchiKey: key, body: { model, stream: true, messages: [{ role: "user", content: "hi" }] } }),
+    res,
+  );
+  ok("long detail is clipped with an ellipsis", /…/.test(res.json?.error ?? ""), res.json?.error ?? "");
+  ok("clipped detail drops the tail", !/TAILMARKER/.test(res.json?.error ?? ""), res.json?.error ?? "");
+}
+
+{
+  // The same quoting applies to a rejected key: the generic line says the
+  // key is the problem, the quote says why.
+  const calls = stubFetch({
+    xingchiOk: false,
+    xingchiStatus: 401,
+    xingchiJson: { error: { message: "invalid api key format", type: "invalid_request_error" } },
+  });
+  const res = mockRes();
+  await handler(
+    mockReq({ auth, xingchiKey: key, body: { model, stream: true, messages: [{ role: "user", content: "hi" }] } }),
+    res,
+  );
+  ok("401 with detail comes back 401", res.statusCode === 401, String(res.statusCode));
+  ok("generic key line is kept", /did not accept this API key/.test(res.json?.error ?? ""), res.json?.error ?? "");
+  ok("upstream detail is appended", /invalid api key format/.test(res.json?.error ?? ""), res.json?.error ?? "");
 }
 
 globalThis.fetch = realFetch;

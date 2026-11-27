@@ -24,11 +24,22 @@
  * /v1/responses"). The browser still speaks the OpenAI chat format, so this
  * proxy translates in both directions — chat request → Responses request,
  * Responses SSE/JSON → chat-completion SSE/JSON — and the frontend does not
- * change. The translation follows the public Responses API shape
- * (POST /v1/responses, `input` items, `instructions`, `max_output_tokens`,
- * `store`, and the `response.output_text.delta` / `response.completed`
- * streaming events); what Xingchi's pool does with it beyond that is only
- * proven by a live call with a real key, which this proxy never has.
+ * change.
+ *
+ * The request is deliberately MINIMAL — model, input, stream, nothing else.
+ * The first Responses version also sent instructions, max_output_tokens,
+ * temperature, reasoning.effort and store:false, and on 27 Nov 2026 the
+ * pool answered 403 for two models at once (gpt-6.1-sol and gpt-6.1-terra),
+ * which rules out the model itself. Minis answers the same key and models
+ * through the Responses API, and coding clients (Codex CLI) send the same
+ * bare shape — model, input, stream — so the extra fields are the suspects:
+ * this pool is strict (it once 403'd chat with "pool allows coding clients
+ * only"), and reasoning models commonly reject a non-default temperature.
+ * The system prompt is folded into `input` as a system-role message instead
+ * of a separate `instructions` field. What the pool does with the minimal
+ * shape is only proven by a live call with a real key, which this proxy
+ * never has — and when it refuses, the proxy now quotes the pool's own
+ * reason instead of hiding it behind a generic line.
  *
  * Deliberately dependency-free: no SDK, just fetch, so there is no supply
  * chain to audit.
@@ -46,13 +57,6 @@ const ALLOWED_MODELS = new Set([
   "gpt-6.2-sol",
 ]);
 
-/*
- * GPT-6 models report up to 128,000 output tokens. Cap a single request
- * there — the model's own ceiling — so a garbled max_output_tokens cannot ask
- * for more than the model can ever produce. The user's own setting still
- * decides below the cap.
- */
-const MAX_OUTPUT_TOKENS = 128000;
 const RATE_LIMIT = 60; // requests
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 
@@ -163,57 +167,32 @@ function toInputItem(message) {
 /**
  * Translate the chat request the browser sends into a Responses request.
  *
- * - system messages become `instructions` (the Responses API's own system
- *   prompt); everything else becomes `input` items, in order.
- * - max_tokens becomes max_output_tokens, capped at the model's ceiling.
- * - temperature is forwarded when the client sent a real number; the
- *   Responses API accepts it, and if this pool does not, its 400 names the
- *   parameter instead of failing silently.
- * - reasoning_effort (only ever sent for models that declare it) becomes
- *   reasoning.effort, the Responses spelling.
- * - stream_options is a Chat Completions field and is dropped: usage arrives
- *   in the response.completed event instead.
- * - store: false — Nocturne keeps its own history, so nothing needs to be
- *   kept server-side, and some gateways refuse stored responses.
+ * Minimal on purpose: model, input, stream — the shape coding clients
+ * (Codex CLI) and Minis send, and the shape this pool accepts. System
+ * messages stay in the conversation as system-role input items, in order,
+ * instead of a separate `instructions` field; everything else becomes an
+ * input item the same way. Nothing else is forwarded: no temperature (the
+ * pool 403'd the fuller shape, and reasoning models commonly reject a
+ * non-default temperature), no max_output_tokens (the model decides its own
+ * ceiling), no reasoning.effort, no store flag, no stream_options.
  *
  * Chat-only fields (messages, max_tokens, stream_options) are never
  * forwarded; the upstream body is built from scratch, so a stray field the
  * client adds later cannot leak through.
  */
-function toResponsesRequest(body, model, maxTokens) {
+function toResponsesRequest(body, model) {
   const messages = Array.isArray(body.messages) ? body.messages : [];
-  const instructions = [];
   const input = [];
   for (const message of messages) {
-    if (message?.role === "system") {
-      const item = toInputItem(message);
-      if (item) {
-        instructions.push(typeof item.content === "string" ? item.content : "");
-      }
-      continue;
-    }
     const item = toInputItem(message);
     if (item) input.push(item);
   }
 
-  const request = {
+  return {
     model,
-    ...(instructions.filter(Boolean).length
-      ? { instructions: instructions.filter(Boolean).join("\n\n") }
-      : {}),
     input,
-    max_output_tokens: maxTokens,
     stream: body.stream === true,
-    // Nocturne stores the conversation itself; nothing here needs keeping.
-    store: false,
   };
-  if (typeof body.temperature === "number" && Number.isFinite(body.temperature)) {
-    request.temperature = body.temperature;
-  }
-  if (typeof body.reasoning_effort === "string" && body.reasoning_effort) {
-    request.reasoning = { effort: body.reasoning_effort };
-  }
-  return request;
 }
 
 /** Pull the answer text out of a Responses `output` array. */
@@ -369,6 +348,20 @@ function toChatCompletion(response, model) {
   };
 }
 
+/**
+ * Quote the pool's own reason after the proxy's plain explanation, so the
+ * user sees WHY a request was refused ("unsupported parameter: store",
+ * "model not found") instead of only a generic line. Clipped to ~300
+ * characters: a gateway error page can be long, and the detail is a hint,
+ * not a dump. An empty detail leaves the generic line alone.
+ */
+function withUpstreamDetail(generic, detail) {
+  const text = typeof detail === "string" ? detail.trim() : "";
+  if (!text) return generic;
+  const clipped = text.length > 300 ? text.slice(0, 300).trimEnd() + "…" : text;
+  return `${generic} Xingchi's reason: ${clipped}`;
+}
+
 export default async function handler(req, res) {
   /*
    * The browser sends an OPTIONS preflight first because the request carries
@@ -447,9 +440,6 @@ export default async function handler(req, res) {
     });
   }
 
-  // Cap what a single request can cost, whatever the client asked for.
-  const maxTokens = Math.min(Number(body.max_tokens) || MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS);
-
   const model = body.model;
   if (!ALLOWED_MODELS.has(model)) {
     return json(res, 400, {
@@ -465,7 +455,7 @@ export default async function handler(req, res) {
         authorization: `Bearer ${xingchiKey}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify(toResponsesRequest(body, model, maxTokens)),
+      body: JSON.stringify(toResponsesRequest(body, model)),
     });
   } catch (err) {
     return json(res, 502, { error: `Could not reach Xingchi: ${err.message}` });
@@ -485,21 +475,32 @@ export default async function handler(req, res) {
     res.setHeader("cache-control", "no-store");
     /*
      * Translate the upstream status into the next step, because a bare 403
-     * from a pool reads as a broken app.
+     * from a pool reads as a broken app. The pool's own reason is quoted
+     * after the generic line: when the minimal request still fails, that
+     * quote is what names the cause.
      */
     if (upstream.status === 401) {
       return json(res, 401, {
-        error: "Xingchi did not accept this API key. Check it in Settings → Xingchi — keys are per provider, so make sure it is the Xingchi one.",
+        error: withUpstreamDetail(
+          "Xingchi did not accept this API key. Check it in Settings → Xingchi — keys are per provider, so make sure it is the Xingchi one.",
+          message,
+        ),
       });
     }
     if (upstream.status === 403) {
       return json(res, 403, {
-        error: "Xingchi refused this request over the Responses API. The pool may not serve this model that way, or the key may lack access to it. Try another model in Settings → Xingchi.",
+        error: withUpstreamDetail(
+          "Xingchi refused this request over the Responses API. The pool may not serve this model that way, or the key may lack access to it. Try another model in Settings → Xingchi.",
+          message,
+        ),
       });
     }
     if (upstream.status === 404) {
       return json(res, 404, {
-        error: `Xingchi does not know the model "${model}". Pick another model in Settings → Xingchi.`,
+        error: withUpstreamDetail(
+          `Xingchi does not know the model "${model}". Pick another model in Settings → Xingchi.`,
+          message,
+        ),
       });
     }
     return json(res, upstream.status, { error: message || `Xingchi returned ${upstream.status}` });
