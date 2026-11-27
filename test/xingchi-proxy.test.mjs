@@ -171,8 +171,8 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
 }
 
 {
-  // Oversized max_tokens must be clamped, never forwarded as asked — and it
-  // becomes max_output_tokens, the Responses spelling.
+  // The request is minimal — model, input, stream — so an oversized
+  // max_tokens must simply never be forwarded, in any spelling.
   const calls = stubFetch();
   const res = mockRes();
   await handler(
@@ -183,12 +183,14 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
   const sent = xingchiCall ? JSON.parse(xingchiCall.init.body) : {};
   ok("forwards to Xingchi", !!xingchiCall);
   ok("calls /v1/responses, not chat/completions", xingchiCall?.url.endsWith("/v1/responses"));
-  // GPT-6 models report up to 128,000 output tokens: that is the cap.
-  ok("clamps max_output_tokens", sent.max_output_tokens === 128000, String(sent.max_output_tokens));
+  ok("does not send max_output_tokens", sent.max_output_tokens === undefined);
   ok("does not forward chat-only max_tokens", sent.max_tokens === undefined);
   ok("does not forward chat-only messages", sent.messages === undefined);
   ok("does not forward stream_options", sent.stream_options === undefined);
-  ok("asks for no server-side storage", sent.store === false);
+  ok("does not send a store flag", sent.store === undefined);
+  ok("does not send temperature", sent.temperature === undefined);
+  ok("does not send reasoning", sent.reasoning === undefined);
+  ok("sends only model, input and stream", JSON.stringify(Object.keys(sent).sort()) === '["input","model","stream"]', JSON.stringify(sent));
   ok("sends the conversation as input", Array.isArray(sent.input) && sent.input.length === 1);
   ok("uses the user's own key", xingchiCall?.init.headers.authorization === "Bearer sk-xingchi-test");
   ok("does not leak the session token to Xingchi", !JSON.stringify(sent).includes("good"));
@@ -201,17 +203,20 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
   await handler(mockReq({ auth: "Bearer <redacted>", xingchiKey: key, body: goodBody }), res);
   ok("a rejected key comes back 401", res.statusCode === 401, String(res.statusCode));
   ok("refusal says the key is the problem", /did not accept this API key/.test(res.json?.error ?? ""));
+  ok("upstream reason is quoted", /upstream refused/.test(res.json?.error ?? ""), res.json?.error ?? "");
 }
 
 {
   // A pool that refuses the Responses call must say so plainly. The old
   // message named Chat Completions; that endpoint is gone now, so the
-  // refusal names the Responses API instead.
+  // refusal names the Responses API instead — and quotes the pool's own
+  // reason after the generic line.
   const calls = stubFetch({ xingchiOk: false, xingchiStatus: 403 });
   const res = mockRes();
   await handler(mockReq({ auth: "Bearer <redacted>", xingchiKey: key, body: goodBody }), res);
   ok("a refused pool comes back 403", res.statusCode === 403, String(res.statusCode));
   ok("refusal names the Responses API", /Responses API/.test(res.json?.error ?? ""), res.json?.error ?? "");
+  ok("upstream reason is quoted", /upstream refused/.test(res.json?.error ?? ""), res.json?.error ?? "");
 }
 
 {
@@ -220,6 +225,7 @@ const goodBody = { model, messages: [{ role: "user", content: "hi" }], stream: t
   await handler(mockReq({ auth: "Bearer <redacted>", xingchiKey: key, body: goodBody }), res);
   ok("an unknown model comes back 404", res.statusCode === 404, String(res.statusCode));
   ok("refusal names the model", new RegExp(model).test(res.json?.error ?? ""));
+  ok("upstream reason is quoted", /upstream refused/.test(res.json?.error ?? ""), res.json?.error ?? "");
 }
 
 {
