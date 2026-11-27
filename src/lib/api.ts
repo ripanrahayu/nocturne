@@ -236,6 +236,29 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
     req.authorization = "Bearer " + session.access_token;
   }
 
+  // Xingchi is BYOK behind our proxy: the proxy verifies the signed-in user
+  // (so it is not an open relay) and forwards the user's own Xingchi key.
+  // Send the session token the same way River does; the key travels in its
+  // own header further down. Refuse early without a key rather than spending
+  // a rate-limit hit on a request that cannot succeed.
+  if (provider.id === "xingchi") {
+    const stored = loadSession();
+    const session = stored ? await ensureFresh(stored) : null;
+    if (!session || !session.access_token) {
+      h.onError(
+        "Xingchi uses your own API key, so it needs an account. Use “Sign in” at the bottom of the sidebar, then send again.",
+      );
+      h.onDone("error");
+      return;
+    }
+    if (!key) {
+      h.onError("Add your Xingchi API key in Settings → Xingchi first.");
+      h.onDone("error");
+      return;
+    }
+    req.authorization = "Bearer " + session.access_token;
+  }
+
   if (provider.protocol === "anthropic") {
     url = `${provider.baseUrl.replace(/\/$/, "")}/v1/messages`;
     headers = {
@@ -258,6 +281,10 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
     headers = { "content-type": "application/json" };
     if (key) headers.authorization = `Bearer ${key}`;
     if (req.authorization) headers.authorization = req.authorization;
+    // The Xingchi key travels in its own header: Authorization already
+    // carries the Supabase session token the proxy verifies, and the proxy
+    // forwards this key to Xingchi. The two must never be confused.
+    if (provider.id === "xingchi" && key) headers["x-xingchi-key"] = key;
     body = {
       model: provider.id === "custom" ? req.settings.customModel || req.model : req.model,
       temperature: req.settings.temperature,

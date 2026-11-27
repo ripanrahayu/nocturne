@@ -7,6 +7,14 @@ import type { ModelInfo, ProviderConfig, ProviderId } from "./types";
  */
 export const RIVER_PROXY_PATH = "/api/river";
 
+/**
+ * Xingchi does not send CORS headers either, so the browser cannot reach it
+ * directly. These requests go to our own /api/xingchi function, which
+ * forwards the user's own Xingchi key server-side. Same pattern as River,
+ * but BYOK: there is no shared key or shared balance here.
+ */
+export const XINGCHI_PROXY_PATH = "/api/xingchi";
+
 export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
   anthropic: {
     id: "anthropic",
@@ -64,6 +72,25 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     protocol: "openai",
     needsKey: false,
     models: ["llama3.2", "qwen2.5-coder", "mistral", "deepseek-r1"],
+  },
+  xingchi: {
+    id: "xingchi",
+    label: "Xingchi",
+    baseUrl: XINGCHI_PROXY_PATH,
+    protocol: "openai",
+    exactPath: true,
+    // BYOK: the user's own Xingchi key, forwarded by the proxy. The proxy
+    // verifies the signed-in user so it cannot be used as an open relay.
+    needsKey: true,
+    models: [
+      // First is the default a provider switch selects.
+      "gpt-6.1-sol",
+      "gpt-6-sol",
+      "gpt-6-astra",
+      "gpt-6-luna",
+      "gpt-6.1-terra",
+      "gpt-6.2-sol",
+    ],
   },
   custom: {
     id: "custom",
@@ -222,6 +249,72 @@ export const MODEL_META: Record<string, ModelInfo> = {
     effortHint: "Vision first — slower for plain text.",
   },
   "o3-mini": { id: "o3-mini", label: "o3-mini", inputPrice: 1.1, outputPrice: 4.4, contextWindow: 200_000 },
+  /*
+   * Xingchi pool prices are the pool's advertised 0.25× of the standard
+   * OpenAI rates, so the cost shown is approximate — the pool bills cache
+   * and retries on its own schedule. gpt-6.2-sol has no published standard
+   * rate to scale from, so its price reads 0 until confirmed.
+   */
+  "gpt-6.1-sol": {
+    id: "gpt-6.1-sol",
+    label: "GPT 6.1 Sol (Xingchi)",
+    short: "6.1 Sol",
+    inputPrice: 0.5,
+    outputPrice: 2.5,
+    contextWindow: 1_050_000,
+    note: "The thinking model, at the pool's 0.25× rate",
+    effortHint: "Everyday chat and code.",
+  },
+  "gpt-6-sol": {
+    id: "gpt-6-sol",
+    label: "GPT 6 Sol (Xingchi)",
+    short: "6 Sol",
+    inputPrice: 0.5,
+    outputPrice: 2.5,
+    contextWindow: 1_050_000,
+    note: "Balanced Sol, at the pool's 0.25× rate",
+    effortHint: "Everyday chat and code.",
+  },
+  "gpt-6-astra": {
+    id: "gpt-6-astra",
+    label: "GPT 6 Astra (Xingchi)",
+    short: "6 Astra",
+    inputPrice: 2.5,
+    outputPrice: 12.5,
+    contextWindow: 1_050_000,
+    note: "Strongest, at the pool's 0.25× rate",
+    effortHint: "Worth it only for hard problems.",
+  },
+  "gpt-6-luna": {
+    id: "gpt-6-luna",
+    label: "GPT 6 Luna (Xingchi)",
+    short: "6 Luna",
+    inputPrice: 0.025,
+    outputPrice: 0.125,
+    contextWindow: 1_050_000,
+    note: "Cheapest, at the pool's 0.25× rate",
+    effortHint: "Fine for short tasks.",
+  },
+  "gpt-6.1-terra": {
+    id: "gpt-6.1-terra",
+    label: "GPT 6.1 Terra (Xingchi)",
+    short: "6.1 Terra",
+    inputPrice: 0.25,
+    outputPrice: 1.25,
+    contextWindow: 1_050_000,
+    note: "Visual reasoning, at the pool's 0.25× rate",
+    effortHint: "Best pick for screenshots.",
+  },
+  "gpt-6.2-sol": {
+    id: "gpt-6.2-sol",
+    label: "GPT 6.2 Sol (Xingchi)",
+    short: "6.2 Sol",
+    inputPrice: 0,
+    outputPrice: 0,
+    contextWindow: 1_050_000,
+    note: "Newer Sol; price not confirmed yet",
+    effortHint: "Everyday chat and code.",
+  },
 };
 
 /** Models that accept images. Everything else is text-only. */
@@ -235,6 +328,9 @@ const VISION_MODELS = new Set([
   "claude-3-7-sonnet-20250219",
   "claude-3-5-haiku-20241022",
   "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4",
+  "gpt-6.1-sol",
+  "gpt-6.1-terra",
+  "gpt-6.2-sol",
 ]);
 
 /**
