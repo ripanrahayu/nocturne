@@ -42,6 +42,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   customBaseUrl: "http://localhost:11434",
   customModel: "",
+  customEndpoints: [],
   systemPrompt: "",
   temperature: 1,
   maxTokens: 16000,

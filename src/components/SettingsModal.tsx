@@ -13,8 +13,9 @@ import {
   voicesFor,
   type SpeechRate,
 } from "../lib/voice";
-import type { ProviderId, Settings } from "../lib/types";
-import { PROVIDERS } from "../lib/providers";
+import type { CustomEndpoint, ProviderId, Settings } from "../lib/types";
+import { activeCustomEndpoint, PROVIDERS, resolveProvider } from "../lib/providers";
+import { uid } from "../lib/store";
 import { probeRiverAccess } from "../lib/riverAccess";
 import {
   TRANSCRIPTION_PROVIDERS,
@@ -96,7 +97,54 @@ export function SettingsModal({
   const [voiceList, setVoiceList] = useState<SpeechSynthesisVoice[]>(() => voicesFor(lang));
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [probeMsg, setProbeMsg] = useState<string | null>(null);
-  const provider = PROVIDERS[settings.providerId];
+  const provider = resolveProvider(settings);
+  /* The saved custom endpoint currently active, if any (else the legacy slot). */
+  const activeEndpoint = activeCustomEndpoint(settings);
+  const savedEndpoints = settings.customEndpoints ?? [];
+  /* The picker value: a saved endpoint reads "custom:<id>", built-ins read their id. */
+  const providerSelectValue =
+    settings.providerId === "custom" && settings.activeCustomEndpointId
+      ? `custom:${settings.activeCustomEndpointId}`
+      : settings.providerId;
+  /* Draft for the "add endpoint" form, kept local until Save. */
+  const [epName, setEpName] = useState("");
+  const [epBaseUrl, setEpBaseUrl] = useState("");
+  const [epKey, setEpKey] = useState("");
+  const [epModel, setEpModel] = useState("");
+  /** Patch a field of the active saved endpoint, keeping the list in sync. */
+  const updateActiveEndpoint = (patch: Partial<CustomEndpoint>) => {
+    if (!activeEndpoint) return;
+    onChange({
+      customEndpoints: savedEndpoints.map((e) =>
+        e.id === activeEndpoint.id ? { ...e, ...patch } : e,
+      ),
+    });
+  };
+  /** Save the draft as a new endpoint and select it. */
+  const addEndpoint = () => {
+    const name = epName.trim() || epBaseUrl.trim() || "Endpoint";
+    const id = uid();
+    onChange({
+      customEndpoints: [
+        ...savedEndpoints,
+        { id, name, baseUrl: epBaseUrl.trim(), apiKey: epKey.trim(), model: epModel.trim() },
+      ],
+      providerId: "custom",
+      activeCustomEndpointId: id,
+      providerChosen: true,
+    });
+    setEpName("");
+    setEpBaseUrl("");
+    setEpKey("");
+    setEpModel("");
+  };
+  /** Delete a saved endpoint; if it was active, fall back to the legacy slot. */
+  const deleteEndpoint = (id: string) => {
+    onChange({
+      customEndpoints: savedEndpoints.filter((e) => e.id !== id),
+      ...(settings.activeCustomEndpointId === id ? { activeCustomEndpointId: undefined } : {}),
+    });
+  };
   /*
    * River is owner-only: the server refuses anyone off the allowlist, so the
    * picker asks first and disables the option instead of letting someone
@@ -119,7 +167,10 @@ export function SettingsModal({
     try {
       const models =
         provider.id === "custom"
-          ? await listOpenAiModels(settings.customBaseUrl, settings.keys.custom ?? "")
+          ? await listOpenAiModels(
+              provider.baseUrl,
+              activeEndpoint?.apiKey ?? settings.keys.custom ?? "",
+            )
           : await listOllamaModels(settings.customBaseUrl || PROVIDERS.ollama.baseUrl);
       setOllamaModels(models);
       setProbeMsg(
@@ -200,15 +251,33 @@ export function SettingsModal({
                 <label>{t("settings.provider")}</label>
                 <select
                   className="select"
-                  value={settings.providerId}
-                  onChange={(e) =>
-                    onChange({ providerId: e.target.value as ProviderId, providerChosen: true })
-                  }
+                  value={providerSelectValue}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v.startsWith("custom:")) {
+                      onChange({
+                        providerId: "custom",
+                        activeCustomEndpointId: v.slice("custom:".length),
+                        providerChosen: true,
+                      });
+                    } else {
+                      onChange({
+                        providerId: v as ProviderId,
+                        activeCustomEndpointId: undefined,
+                        providerChosen: true,
+                      });
+                    }
+                  }}
                 >
                   {Object.values(PROVIDERS).map((p) => (
                     <option key={p.id} value={p.id} disabled={p.id === "river" && !riverAllowed}>
                       {p.id === "ollama" || p.id === "custom" ? t(`prov.${p.id}`) : p.label}
                       {p.id === "river" && !riverAllowed ? ` — ${t("set.riverOwnerOnly")}` : ""}
+                    </option>
+                  ))}
+                  {savedEndpoints.map((ep) => (
+                    <option key={ep.id} value={`custom:${ep.id}`}>
+                      {ep.name}
                     </option>
                   ))}
                 </select>
@@ -233,10 +302,14 @@ export function SettingsModal({
                     }
                     value={
                       provider.id === "custom"
-                        ? settings.customBaseUrl
+                        ? activeEndpoint?.baseUrl ?? settings.customBaseUrl
                         : settings.customBaseUrl || PROVIDERS.ollama.baseUrl
                     }
-                    onChange={(e) => onChange({ customBaseUrl: e.target.value })}
+                    onChange={(e) =>
+                      provider.id === "custom" && activeEndpoint
+                        ? updateActiveEndpoint({ baseUrl: e.target.value })
+                        : onChange({ customBaseUrl: e.target.value })
+                    }
                   />
                   <div className="hint">
                     {provider.id === "custom" ? (
@@ -265,7 +338,11 @@ export function SettingsModal({
                         <button
                           key={m}
                           className="chip"
-                          onClick={() => onChange({ customModel: m })}
+                          onClick={() =>
+                            activeEndpoint
+                              ? updateActiveEndpoint({ model: m })
+                              : onChange({ customModel: m })
+                          }
                           title={t("set.useModel")}
                         >
                           {m}
@@ -282,8 +359,12 @@ export function SettingsModal({
                   <input
                     className="input mono"
                     placeholder={t("set.modelIdPlaceholder")}
-                    value={settings.customModel}
-                    onChange={(e) => onChange({ customModel: e.target.value })}
+                    value={activeEndpoint?.model ?? settings.customModel}
+                    onChange={(e) =>
+                      activeEndpoint
+                        ? updateActiveEndpoint({ model: e.target.value })
+                        : onChange({ customModel: e.target.value })
+                    }
                   />
                   <div className="hint">
                     {t("set.modelHintA")} <b>{t("set.testConnection")}</b> {t("set.modelHintB")}
@@ -291,20 +372,105 @@ export function SettingsModal({
                 </div>
               )}
 
+              {provider.id === "custom" && (
+                <div className="field">
+                  <label>Saved endpoints</label>
+                  {savedEndpoints.length === 0 ? (
+                    <div className="hint">
+                      No saved endpoints yet. Add one below so you can switch without
+                      re-typing the URL, key and model.
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {savedEndpoints.map((ep) => (
+                        <div key={ep.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                          <button
+                            className="btn ghost"
+                            style={{
+                              flex: 1,
+                              justifyContent: "flex-start",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                            onClick={() =>
+                              onChange({
+                                providerId: "custom",
+                                activeCustomEndpointId: ep.id,
+                                providerChosen: true,
+                              })
+                            }
+                          >
+                            {ep.name}
+                            {ep.id === settings.activeCustomEndpointId ? " ✓" : ""}
+                          </button>
+                          <button
+                            className="icon-btn"
+                            onClick={() => deleteEndpoint(ep.id)}
+                            aria-label={`Delete ${ep.name}`}
+                          >
+                            <IconTrash size={15} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 8 }}>
+                    <input
+                      className="input"
+                      placeholder="Name (e.g. Yeta)"
+                      value={epName}
+                      onChange={(e) => setEpName(e.target.value)}
+                    />
+                    <input
+                      className="input mono"
+                      placeholder="Base URL (e.g. https://platform.yeta.ai)"
+                      value={epBaseUrl}
+                      onChange={(e) => setEpBaseUrl(e.target.value)}
+                    />
+                    <SecretInput
+                      className="input mono"
+                      placeholder="API key"
+                      value={epKey}
+                      onChange={(e) => setEpKey(e.target.value)}
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    <input
+                      className="input mono"
+                      placeholder="Model ID (e.g. deepseek-v4.1-flash-uncensored)"
+                      value={epModel}
+                      onChange={(e) => setEpModel(e.target.value)}
+                    />
+                    <div>
+                      <button
+                        className="btn ghost"
+                        onClick={addEndpoint}
+                        disabled={!epBaseUrl.trim()}
+                      >
+                        Add endpoint
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {provider.needsKey && (
                 <div className="field">
-                  <label>{PROVIDERS[settings.providerId].label} {t("settings.apiKey")}</label>
+                  <label>{provider.label} {t("settings.apiKey")}</label>
                   <SecretInput
                     className="input mono"
                     
                     autoComplete="off"
                     spellCheck={false}
                     placeholder={provider.id === "anthropic" ? "sk-ant-…" : "sk-…"}
-                    value={settings.keys[settings.providerId] ?? ""}
+                    value={activeEndpoint?.apiKey ?? settings.keys[settings.providerId] ?? ""}
                     onChange={(e) =>
-                      onChange({
-                        keys: { ...settings.keys, [settings.providerId]: e.target.value },
-                      })
+                      activeEndpoint
+                        ? updateActiveEndpoint({ apiKey: e.target.value })
+                        : onChange({
+                            keys: { ...settings.keys, [settings.providerId]: e.target.value },
+                          })
                     }
                   />
                   <div className="hint">

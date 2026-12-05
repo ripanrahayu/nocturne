@@ -27,7 +27,7 @@ import {
 import { SavedModal } from "./components/SavedModal";
 import { markdownFilename, toMarkdown } from "./lib/exportmd";
 import { useConversations, uid, wipeLocalData } from "./lib/store";
-import { PROVIDERS, modelInfo, effortOptions, type EffortLevel } from "./lib/providers";
+import { PROVIDERS, activeCustomEndpoint, modelInfo, resolveProvider, effortOptions, type EffortLevel } from "./lib/providers";
 import { fetchModels } from "./lib/models";
 import type { Attachment, Message, Settings } from "./lib/types";
 import { copyText, downloadFile } from "./lib/utils";
@@ -313,20 +313,24 @@ export default function App() {
 
 
   const model = conversation?.model ?? defaultModel;
-  const provider = PROVIDERS[settings.providerId];
+  const provider = resolveProvider(settings);
+  const activeEndpoint = activeCustomEndpoint(settings);
+
+  /* Model id of the active custom endpoint, else the legacy custom field. */
+  const customModel = activeEndpoint?.model || settings.customModel;
 
   useEffect(() => {
     // A custom endpoint gets its model id from a free-text field, so keep the
     // conversation pointing at it. Otherwise the topbar (and every saved
     // transcript) still claims to be on the previous provider's model.
-    if (settings.providerId !== "custom" || !settings.customModel) return;
+    if (settings.providerId !== "custom" || !customModel) return;
     const id = store.currentId;
     if (!id) return;
     const c = store.conversations.find((x) => x.id === id);
-    if (c && c.model !== settings.customModel) {
-      store.patchConversation(id, { model: settings.customModel });
+    if (c && c.model !== customModel) {
+      store.patchConversation(id, { model: customModel });
     }
-  }, [settings.providerId, settings.customModel, store.currentId, store.conversations]);
+  }, [settings.providerId, customModel, store.currentId, store.conversations]);
   /*
    * Models the provider says it has, read with the user's own key. Best effort:
    * an unreachable endpoint or a key without the scope leaves the built-in list
@@ -343,8 +347,11 @@ export default function App() {
       fetchModels(
         {
           provider,
-          apiKey: settings.keys[settings.providerId],
-          baseUrl: settings.providerId === "custom" ? settings.customBaseUrl : provider.baseUrl,
+          apiKey: activeEndpoint?.apiKey ?? settings.keys[settings.providerId],
+          baseUrl:
+            settings.providerId === "ollama"
+              ? settings.customBaseUrl || provider.baseUrl
+              : provider.baseUrl,
         },
         signal,
       )
@@ -359,7 +366,7 @@ export default function App() {
         .catch(() => setDiscoverError(t("model.errOther")))
         .finally(() => setRefreshModels(false));
     },
-    [provider, settings.keys, settings.providerId, settings.customBaseUrl],
+    [provider, settings.keys, settings.providerId, settings.customBaseUrl, activeEndpoint?.apiKey],
   );
 
   /* Ask once when the sheet opens, not on every render of it. */
@@ -1934,15 +1941,30 @@ export default function App() {
           onChange={(patch) => {
             // Switching provider must move the conversation onto a model that
             // provider actually serves, otherwise the picker keeps showing a
-            // Claude model while DeepSeek is selected.
-            if (patch.providerId && patch.providerId !== settings.providerId) {
+            // Claude model while DeepSeek is selected. Switching between saved
+            // custom endpoints counts as a switch too.
+            const nextProviderId = patch.providerId ?? settings.providerId;
+            const nextEndpointId =
+              patch.activeCustomEndpointId !== undefined
+                ? patch.activeCustomEndpointId
+                : settings.activeCustomEndpointId;
+            const switched =
+              nextProviderId !== settings.providerId ||
+              nextEndpointId !== settings.activeCustomEndpointId;
+            if (switched) {
               // A custom endpoint has no fixed model list, so take whatever the
               // user typed there rather than the previous provider's model,
               // which the new server would reject.
-              const next =
-                patch.providerId === "custom"
-                  ? settings.customModel
-                  : PROVIDERS[patch.providerId].models[0];
+              let next: string | undefined;
+              if (nextProviderId === "custom") {
+                const eps = patch.customEndpoints ?? settings.customEndpoints ?? [];
+                const ep = nextEndpointId
+                  ? eps.find((e) => e.id === nextEndpointId)
+                  : undefined;
+                next = ep?.model || settings.customModel;
+              } else {
+                next = PROVIDERS[nextProviderId].models[0];
+              }
               if (next && conversation) store.patchConversation(conversation.id, { model: next });
             }
             store.setSettings(patch);

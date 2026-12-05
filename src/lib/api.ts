@@ -1,5 +1,5 @@
 import type { Message, ProviderConfig, Settings, Usage } from "./types";
-import { effortValue, priceFor, PROVIDERS } from "./providers";
+import { activeCustomEndpoint, apiKeyForProvider, effortValue, modelForProvider, priceFor, PROVIDERS, resolveProvider } from "./providers";
 import { ensureFresh, loadSession } from "./supabase";
 import { slimMessagesForSend } from "./payload";
 
@@ -29,15 +29,11 @@ export interface ChatRequest {
 }
 
 function providerFor(settings: Settings): ProviderConfig {
-  const p = PROVIDERS[settings.providerId];
-  if (p.id === "custom" && settings.customBaseUrl) {
-    return { ...p, baseUrl: settings.customBaseUrl };
-  }
-  return p;
+  return resolveProvider(settings);
 }
 
 function apiKeyFor(settings: Settings): string {
-  return (settings.keys[settings.providerId] ?? "").trim();
+  return apiKeyForProvider(settings);
 }
 
 /** Strip our own extra fields down to what each API expects. */
@@ -366,7 +362,7 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
     // forwards this key to Xingchi. The two must never be confused.
     if (provider.id === "xingchi" && key) headers["x-xingchi-key"] = key;
     body = {
-      model: provider.id === "custom" ? req.settings.customModel || req.model : req.model,
+      model: modelForProvider(req.settings, req.model),
       temperature: req.settings.temperature,
       max_tokens: req.settings.maxTokens,
       stream: req.settings.streaming,

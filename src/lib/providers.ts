@@ -1,4 +1,4 @@
-import type { ModelInfo, ProviderConfig, ProviderId } from "./types";
+import type { CustomEndpoint, ModelInfo, ProviderConfig, ProviderId, Settings } from "./types";
 
 /**
  * River does not send CORS headers, so the browser cannot reach it directly.
@@ -117,6 +117,60 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     models: ["gpt-6.1-sol"],
   },
 };
+
+/**
+ * The saved custom endpoint currently active, if any.
+ *
+ * Undefined when providerId is not "custom", when no endpoint is selected,
+ * or when the selected id no longer exists (deleted elsewhere).
+ */
+export function activeCustomEndpoint(settings: Settings): CustomEndpoint | undefined {
+  if (settings.providerId !== "custom" || !settings.activeCustomEndpointId) return undefined;
+  return (settings.customEndpoints ?? []).find((e) => e.id === settings.activeCustomEndpointId);
+}
+
+/**
+ * Resolve the provider a chat call actually talks to.
+ *
+ * A saved custom endpoint synthesises its own config from the endpoint's
+ * name, base URL and model, so it behaves like a first-class provider. With
+ * no endpoint active, the legacy single Custom slot (customBaseUrl) applies.
+ */
+export function resolveProvider(settings: Settings): ProviderConfig {
+  const p = PROVIDERS[settings.providerId];
+  if (p.id === "custom") {
+    const ep = activeCustomEndpoint(settings);
+    if (ep) {
+      return {
+        id: "custom",
+        label: ep.name,
+        baseUrl: ep.baseUrl,
+        protocol: "openai",
+        needsKey: true,
+        models: ep.model ? [ep.model] : [],
+      };
+    }
+    if (settings.customBaseUrl) {
+      return { ...p, baseUrl: settings.customBaseUrl };
+    }
+  }
+  return p;
+}
+
+/** The API key for the provider a chat call actually talks to. */
+export function apiKeyForProvider(settings: Settings): string {
+  const ep = activeCustomEndpoint(settings);
+  if (ep) return ep.apiKey.trim();
+  return (settings.keys[settings.providerId] ?? "").trim();
+}
+
+/** The model id for the provider a chat call actually talks to. */
+export function modelForProvider(settings: Settings, fallback: string): string {
+  const ep = activeCustomEndpoint(settings);
+  if (ep) return ep.model || fallback;
+  if (settings.providerId === "custom") return settings.customModel || fallback;
+  return fallback;
+}
 
 export const MODEL_META: Record<string, ModelInfo> = {
   "claude-sonnet-4-5-20250929": {

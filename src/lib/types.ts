@@ -94,6 +94,22 @@ export interface PromptPreset {
 export type ProviderId = "anthropic" | "openai" | "deepseek" | "river" | "xingchi" | "ollama" | "custom" | "agent";
 
 /**
+ * One saved custom endpoint (Rynex-style).
+ *
+ * Nocturne used to have a single Custom slot, so switching between Yeta, Sol,
+ * Numes and Venice meant re-typing the base URL, key and model every time.
+ * A saved endpoint keeps all four together under a name, and the provider
+ * picker lists them by name so switching is one tap.
+ */
+export interface CustomEndpoint {
+  id: string;
+  name: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+/**
  * Speech-to-text configuration, separate from the chat provider.
  *
  * The shapes differ enough that sharing one record was not possible: a chat
@@ -155,6 +171,18 @@ export interface Settings {
   transcription?: TranscriptionSettings;
   customBaseUrl: string;
   customModel: string;
+  /**
+   * Saved custom endpoints (see CustomEndpoint). Optional so settings written
+   * before this existed stay valid — an account without them just has an
+   * empty list and the single legacy Custom slot behaves as before.
+   */
+  customEndpoints?: CustomEndpoint[];
+  /**
+   * Id of the saved custom endpoint currently active, when providerId is
+   * "custom". Undefined means the legacy single Custom slot (customBaseUrl /
+   * customModel / keys.custom) is in use instead.
+   */
+  activeCustomEndpointId?: string;
   systemPrompt: string;
   temperature: number;
   maxTokens: number;
