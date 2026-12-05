@@ -54,8 +54,14 @@ function endpoint({ provider, apiKey, baseUrl }: ModelSource): { url: string; he
     case "ollama":
       return { url: `${baseUrl || "http://localhost:11434"}/api/tags`, headers: {} };
     case "custom":
+      // OpenAI-compatible servers list models at /v1/models, the same path
+      // the chat call appends. "/models" without the /v1 is the provider's
+      // website or a 404, so the sheet's "Check the provider for models"
+      // silently found nothing for every custom endpoint (Yeta returned its
+      // HTML homepage, Sol 404'd) while Test connection (listOpenAiModels,
+      // /v1/models) worked fine.
       return baseUrl
-        ? { url: `${baseUrl.replace(/\/+$/, "")}/models`, headers: key ? { authorization: `Bearer ${key}` } : {} }
+        ? { url: `${baseUrl.replace(/\/+$/, "")}/v1/models`, headers: key ? { authorization: `Bearer ${key}` } : {} }
         : null;
     default:
       return null;
