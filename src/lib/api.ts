@@ -211,9 +211,89 @@ async function* sseEvents(res: Response, signal: AbortSignal): AsyncGenerator<st
   }
 }
 
+/**
+ * The Agent provider runs Codex on the tall-fox VM (workspace, file edits,
+ * shell) through the broker's POST /v1/agent/run. It is not a
+ * chat-completions endpoint: it takes one prompt string and returns the
+ * agent's full result plus the tool events. No streaming — the agent runs
+ * to completion, then the result arrives in one go. The user can abort
+ * with the stop button while it runs.
+ */
+async function streamAgent(req: ChatRequest, h: StreamHandlers, key: string): Promise<void> {
+  // The broker token is the Agent key. Fall back to the Custom key (same
+  // value) so the user does not have to paste it twice.
+  const token = key || (req.settings.keys["custom"] ?? "").trim();
+  if (!token) {
+    h.onError("Add the broker token in Settings → Agent first. It is the same token as the Custom endpoint.");
+    h.onDone("error");
+    return;
+  }
+  // Build one prompt from the system prompt + the visible history, with
+  // role labels. Use the raw messages (not the slimmed API copy) so file
+  // attachments reach the agent in full.
+  const lines: string[] = [];
+  if (req.systemPrompt) lines.push(`System: ${req.systemPrompt}`);
+  for (const m of req.messages) {
+    if (m.error) continue;
+    const fileText = (m.attachments ?? [])
+      .filter((a) => a.text)
+      .map((a) => `<file name="${a.name}">\n${a.text}\n</file>`)
+      .join("\n\n");
+    const text = (m.content || "").trim();
+    const body = fileText ? (text ? `${fileText}\n\n${text}` : fileText) : text;
+    if (!body) continue;
+    lines.push(`${m.role === "assistant" ? "Assistant" : "User"}: ${body}`);
+  }
+  const prompt = lines.join("\n\n");
+  const provider = providerFor(req.settings);
+  let res: Response;
+  try {
+    res = await fetch(provider.baseUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ prompt, token, model: req.model }),
+      signal: req.signal,
+    });
+  } catch (err) {
+    if (req.signal.aborted) {
+      h.onDone("aborted");
+      return;
+    }
+    h.onError(
+      `Network error reaching the agent.\nCheck your connection.\n\n${(err as Error).message}`,
+    );
+    return;
+  }
+  if (!res.ok) {
+    h.onError(await readError(res));
+    return;
+  }
+  let json: any;
+  try {
+    json = await res.json();
+  } catch {
+    h.onError("The agent returned something unreadable. Try again.");
+    return;
+  }
+  if (!json.ok) {
+    h.onError(json.error || "The agent failed.");
+    return;
+  }
+  h.onDelta(json.result || "");
+  h.onDone("stop");
+}
+
 export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<void> {
   const provider = providerFor(req.settings);
   const key = apiKeyFor(req.settings);
+  // The agent is not a chat-completions endpoint — handle it first and return.
+  if (provider.id === "agent") {
+    await streamAgent(req, h, key);
+    return;
+  }
   const messages = toApiMessages(req.messages, provider, req.settings.historyLimit);
 
   let url: string;

@@ -91,7 +91,7 @@ export interface PromptPreset {
   usageCount: number;
 }
 
-export type ProviderId = "anthropic" | "openai" | "deepseek" | "river" | "xingchi" | "ollama" | "custom";
+export type ProviderId = "anthropic" | "openai" | "deepseek" | "river" | "xingchi" | "ollama" | "custom" | "agent";
 
 /**
  * Speech-to-text configuration, separate from the chat provider.

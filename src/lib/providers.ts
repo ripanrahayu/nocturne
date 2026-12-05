@@ -103,6 +103,19 @@ export const PROVIDERS: Record<ProviderId, ProviderConfig> = {
     needsKey: true,
     models: [],
   },
+  agent: {
+    id: "agent",
+    label: "Agent (Sol)",
+    baseUrl: "https://sol.tall-fox.nyc.boxd.sh/v1/agent/run",
+    protocol: "openai",
+    exactPath: true,
+    // BYOK: the broker token, same value as the Custom endpoint key. The
+    // agent runs Codex on the tall-fox VM (workspace, file edits, shell).
+    // streamChat handles this provider by id (see api.ts), not as a
+    // chat-completions endpoint.
+    needsKey: true,
+    models: ["gpt-6.1-sol"],
+  },
 };
 
 export const MODEL_META: Record<string, ModelInfo> = {
