@@ -1671,7 +1671,7 @@ button.link {
 }
 
 .agent-cmd-status.ok {
-  color: var(--ok, #4ade80);
+  color: var(--ember, #e8734a);
 }
 
 .agent-cmd-status.fail {

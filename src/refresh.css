@@ -2982,7 +2982,7 @@ body {
   animation: topbar-pulse 1.6s ease-in-out infinite;
 }
 .topbar-status.s-done {
-  color: #7fbf8a;
+  color: var(--ember);
 }
 .topbar-status.s-failed {
   color: #e07a6a;
