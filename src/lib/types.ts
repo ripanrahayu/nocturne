@@ -43,7 +43,35 @@ export interface Message {
   usage?: Usage;
   /** the message this one replies to; null for the root of a branch */
   parentId: string | null;
+  /**
+   * Agent tool-call events for this turn (Agent provider only).
+   *
+   * The broker returns the Codex events with the result; the UI renders them
+   * as Rynex-style tool cards (thought + command) above the final answer, so
+   * the user can see what the agent actually did instead of only the answer.
+   */
+  agentEvents?: AgentEvent[];
+  /** workspace path the agent ran in, for the file panel (Agent provider only) */
+  agentWorkspace?: string;
 }
+
+/**
+ * One agent tool-call event, normalised from the broker's Codex JSONL items.
+ *
+ * The broker returns raw Codex events (`item.completed` with an
+ * `agent_message` or `command_execution` item). The frontend only needs two
+ * shapes: what the agent was thinking, and what command it ran + what came
+ * back. Anything else (thread/turn markers) is dropped at normalisation.
+ */
+export type AgentEvent =
+  | { kind: "thought"; text: string }
+  | {
+      kind: "command";
+      command: string;
+      output: string;
+      exitCode: number | null;
+      status: string;
+    };
 
 /**
  * A conversation is a tree. `messages` is a flat map, and the visible thread is

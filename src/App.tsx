@@ -538,6 +538,9 @@ export default function App() {
             turnText += text;
             store.appendToMessage(convId, assistantId, text);
           },
+          onAgentEvents: (events, workspace) => {
+            store.updateMessage(convId, assistantId, { agentEvents: events, agentWorkspace: workspace });
+          },
           onUsage: (usage) => {
             store.updateMessage(convId, assistantId, { usage });
             store.patchConversation(convId, (c) => ({
@@ -666,6 +669,9 @@ export default function App() {
           onDelta: (t) => {
             turnText += t;
             store.appendToMessage(conversation.id, assistantId, t);
+          },
+          onAgentEvents: (events, workspace) => {
+            store.updateMessage(conversation.id, assistantId, { agentEvents: events, agentWorkspace: workspace });
           },
           onUsage: (usage) => store.updateMessage(conversation.id, assistantId, { usage }),
           onDone: (stopReason) => {

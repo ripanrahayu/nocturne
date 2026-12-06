@@ -4,6 +4,7 @@ import { Markdown, splitThinking } from "../lib/markdown";
 import { clockTime, copyText, downloadFile, formatCost, formatTokens, relativeTime } from "../lib/utils";
 import { ReplyClock } from "./ReplyClock";
 import { ProgressiveText } from "./ProgressiveText";
+import { AgentEvents } from "./AgentEvents";
 import { modelInfo } from "../lib/providers";
 import {
   IconArrowDown,
@@ -253,6 +254,14 @@ function MessageViewInner({
           )
         ) : (
           <div className="assistant-body">
+            {/*
+              Agent tool-call cards (Fase 2): what the agent did, in the order
+              it did it, above the final answer — the way Rynex shows its bash
+              cards and thought process.
+            */}
+            {message.agentEvents && message.agentEvents.length > 0 && (
+              <AgentEvents events={message.agentEvents} />
+            )}
             {/*
               Some models deliver a whole answer in one lump, which makes the
               text jump and look glitched. Revealing it at a readable pace

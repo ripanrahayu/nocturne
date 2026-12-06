@@ -1,4 +1,4 @@
-import type { Message, ProviderConfig, Settings, Usage } from "./types";
+import type { AgentEvent, Message, ProviderConfig, Settings, Usage } from "./types";
 import { activeCustomEndpoint, apiKeyForProvider, effortValue, modelForProvider, priceFor, PROVIDERS, resolveProvider } from "./providers";
 import { ensureFresh, loadSession } from "./supabase";
 import { slimMessagesForSend } from "./payload";
@@ -16,6 +16,65 @@ export interface StreamHandlers {
    * so in its own way. Optional so every other path is unchanged.
    */
   onRateLimit?: (info: { remaining: number; limit: number; resetAt: number | null }) => void;
+  /**
+   * Agent tool-call events for this turn (Agent provider only).
+   *
+   * Fired once, with the normalised events and the workspace path, when the
+   * agent run finishes. The caller stores them on the assistant message so
+   * the UI can render the Rynex-style tool cards above the final answer.
+   * Optional so every other path is unchanged.
+   */
+  onAgentEvents?: (events: AgentEvent[], workspace?: string) => void;
+}
+
+/**
+ * Normalise the broker's raw Codex JSONL events into the two shapes the UI
+ * renders: the agent's thoughts and the commands it ran.
+ *
+ * The broker returns the Codex event stream (`thread.started`, `turn.started`,
+ * `item.completed` with an `agent_message` or `command_execution` item, ...).
+ * Thread/turn markers carry nothing to show, so they are dropped. A command
+ * item keeps its command, aggregated output, exit code and status; an agent
+ * message keeps its text. Anything unrecognised is ignored rather than
+ * breaking the render — a partial card list is better than no answer.
+ */
+export function normalizeAgentEvents(raw: unknown): AgentEvent[] {
+  if (!Array.isArray(raw)) return [];
+  const out: AgentEvent[] = [];
+  // Codex emits each item twice — once as `item.started` (no output yet)
+  // and once as `item.completed` (with the output). Keep one card per item
+  // id, with the completed version replacing the started one, so the same
+  // command does not render twice (once "running", once "done").
+  const byId = new Map<string, number>();
+  for (const ev of raw) {
+    const e = ev as Record<string, unknown> | null;
+    if (!e || typeof e !== "object") continue;
+    const item = e.item as Record<string, unknown> | null;
+    if (!item || typeof item !== "object") continue;
+    let next: AgentEvent | null = null;
+    if (item.type === "agent_message" && typeof item.text === "string" && item.text.trim()) {
+      next = { kind: "thought", text: item.text };
+    } else if (item.type === "command_execution") {
+      const command = typeof item.command === "string" ? item.command : "";
+      if (!command.trim()) continue;
+      next = {
+        kind: "command",
+        command,
+        output: typeof item.aggregated_output === "string" ? item.aggregated_output : "",
+        exitCode: typeof item.exit_code === "number" ? item.exit_code : null,
+        status: typeof item.status === "string" ? item.status : "",
+      };
+    }
+    if (!next) continue;
+    const id = typeof item.id === "string" ? item.id : null;
+    if (id && byId.has(id)) {
+      out[byId.get(id)!] = next;
+    } else {
+      if (id) byId.set(id, out.length);
+      out.push(next);
+    }
+  }
+  return out;
 }
 
 export interface ChatRequest {
@@ -278,6 +337,12 @@ async function streamAgent(req: ChatRequest, h: StreamHandlers, key: string): Pr
     h.onError(json.error || "The agent failed.");
     return;
   }
+  // Hand the tool-call events to the UI first, so the cards render above the
+  // final answer — the order the agent actually did them in.
+  h.onAgentEvents?.(
+    normalizeAgentEvents(json.events),
+    typeof json.workspace === "string" ? json.workspace : undefined,
+  );
   h.onDelta(json.result || "");
   h.onDone("stop");
 }

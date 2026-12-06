@@ -1576,3 +1576,137 @@ button.link {
   line-height: 1.6;
   color: var(--ink-500);
 }
+
+/* Agent tool-call cards (Fase 2) — Rynex-style: thought blocks and terminal
+   cards above the final answer, so the user sees what the agent did. */
+.agent-events {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.agent-thought {
+  border: 1px solid var(--ink-800);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink-900) 60%, transparent);
+  overflow: hidden;
+}
+
+.agent-thought summary {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  padding: 8px 10px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--ink-400);
+}
+
+.agent-thought summary::-webkit-details-marker {
+  display: none;
+}
+
+.agent-thought-label {
+  font-weight: 600;
+  color: var(--ink-300);
+  white-space: nowrap;
+}
+
+.agent-thought-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-thought-body {
+  padding: 0 10px 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-300);
+  white-space: pre-wrap;
+}
+
+.agent-cmd {
+  border: 1px solid var(--ink-800);
+  border-radius: 10px;
+  background: var(--ink-900);
+  overflow: hidden;
+}
+
+.agent-cmd-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.agent-cmd-prompt {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ember);
+  flex-shrink: 0;
+}
+
+.agent-cmd-text {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-200);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.agent-cmd-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.agent-cmd-status.ok {
+  color: var(--ok, #4ade80);
+}
+
+.agent-cmd-status.fail {
+  color: var(--error);
+}
+
+.agent-cmd-status.run {
+  color: var(--ink-400);
+}
+
+.agent-cmd-out {
+  border-top: 1px solid var(--ink-800);
+}
+
+.agent-cmd-out summary {
+  padding: 6px 10px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 11.5px;
+  color: var(--ink-400);
+}
+
+.agent-cmd-out summary::-webkit-details-marker {
+  display: none;
+}
+
+.agent-cmd-out pre {
+  margin: 0;
+  padding: 0 10px 10px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ink-300);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 240px;
+  overflow: auto;
+}
