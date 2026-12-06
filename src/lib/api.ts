@@ -95,6 +95,62 @@ function apiKeyFor(settings: Settings): string {
   return apiKeyForProvider(settings);
 }
 
+export interface AgentFile {
+  path: string;
+  name: string;
+  size: number;
+  mtime: number;
+  isDir: boolean;
+}
+
+/**
+ * The broker token the agent endpoints accept — the Agent key, falling
+ * back to the Custom key, exactly like streamAgent. The workspace panel
+ * uses this for every provider, not just Agent: the files belong to the
+ * workspace, not to one provider.
+ */
+export function agentToken(settings: Settings): string {
+  return apiKeyFor(settings) || (settings.keys["custom"] ?? "").trim();
+}
+
+function agentFilesBase(): string {
+  return PROVIDERS.agent.baseUrl.replace(/\/run$/, "");
+}
+
+async function agentFilesFetch(settings: Settings, suffix: string): Promise<any> {
+  const token = agentToken(settings);
+  if (!token) throw new Error("missing-token");
+  const res = await fetch(`${agentFilesBase()}${suffix}`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  if (res.status === 401) throw new Error("unauthorized");
+  if (res.status === 404) throw new Error("not-found");
+  if (res.status === 413) throw new Error("too-large");
+  if (res.status === 415) throw new Error("binary");
+  if (!res.ok) throw new Error(`http-${res.status}`);
+  const json = await res.json();
+  if (!json.ok) throw new Error(json.error || "agent-files-failed");
+  return json;
+}
+
+/** List the agent workspace files (broker GET /v1/agent/files). */
+export async function listAgentFiles(settings: Settings): Promise<{
+  workspace: string;
+  files: AgentFile[];
+}> {
+  const json = await agentFilesFetch(settings, "/files");
+  return { workspace: json.workspace ?? "", files: json.files ?? [] };
+}
+
+/** Read one workspace file (broker GET /v1/agent/file?path=). */
+export async function readAgentFile(
+  settings: Settings,
+  path: string,
+): Promise<{ path: string; size: number; content: string }> {
+  const json = await agentFilesFetch(settings, `/file?path=${encodeURIComponent(path)}`);
+  return { path: json.path, size: json.size, content: json.content ?? "" };
+}
+
 /** Strip our own extra fields down to what each API expects. */
 function toApiMessages(messages: Message[], provider: ProviderConfig, historyLimit: number) {
   const limit = historyLimit > 0 ? messages.slice(-historyLimit * 2) : messages;

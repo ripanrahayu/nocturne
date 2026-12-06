@@ -53,6 +53,13 @@ export const IconFolder = (p: P) => (
   </Svg>
 );
 
+export const IconFile = (p: P) => (
+  <Svg {...p}>
+    <path d="M6 2.5h8L19 7.5V21a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1z" />
+    <path d="M13.5 2.5v5H19" />
+  </Svg>
+);
+
 export const IconSpeak = (p: P) => (
   <Svg {...p}>
     <path d="M4 9.5v5h3l4 3.5V6L7 9.5z" />

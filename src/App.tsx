@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { Composer } from "./components/Composer";
 import { MessageView } from "./components/MessageView";
 import { SettingsModal } from "./components/SettingsModal";
+import { WorkspacePanel } from "./components/WorkspacePanel";
 import { PromptLibrary } from "./components/PromptLibrary";
 import { AccountModal } from "./components/AccountModal";
 import { UsagePanel } from "./components/UsagePanel";
@@ -161,6 +162,7 @@ export default function App() {
   const { conversation, settings, thread, saved: savedMessages } = store;
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"provider" | "generation" | "appearance" | "memory" | "data">("provider");
   /*
    * A signed-in account that has never picked a provider is asked to, once:
@@ -1389,6 +1391,22 @@ export default function App() {
             </button>
           )}
 
+          {/*
+            Workspace: the agent workspace files on the tall-fox VM. Shown
+            for every provider — the files belong to the workspace, not to
+            one provider — so a file the Agent made stays reachable while
+            chatting with Yeta or anyone else.
+          */}
+          <button
+            className={`icon-btn workspace-btn${workspaceOpen ? " active" : ""}`}
+            onClick={() => setWorkspaceOpen((v) => !v)}
+            title={t("ws.title")}
+            aria-label={t("ws.title")}
+            aria-pressed={workspaceOpen}
+          >
+            <IconFolder size={17} />
+          </button>
+
           <div className="chat-menu">
             <button
               className={`icon-btn${chatMenuOpen ? " active" : ""}`}
@@ -1892,6 +1910,10 @@ export default function App() {
           onSyncNow={() => void syncApi.runSync("both")}
           onClose={() => setAccountOpen(false)}
         />
+      )}
+
+      {workspaceOpen && (
+        <WorkspacePanel settings={settings} onClose={() => setWorkspaceOpen(false)} />
       )}
 
       {settingsOpen && (
