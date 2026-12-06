@@ -81,6 +81,13 @@ interface Props {
   onOpenModel?: () => void;
   modelLabel?: string;
   effortLabel?: string;
+  /**
+   * Agent mode: when on, sends go through the browser agent loop, so the
+   * current provider can create and edit files in the workspace. Hidden
+   * for the Agent provider itself — it already runs its own loop in Codex.
+   */
+  agentMode?: boolean;
+  onToggleAgentMode?: () => void;
 }
 
 export function Composer({
@@ -102,6 +109,8 @@ export function Composer({
   onOpenModel,
   modelLabel,
   effortLabel,
+  agentMode = false,
+  onToggleAgentMode,
 }: Props) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -425,6 +434,18 @@ export function Composer({
           >
             <IconSlash size={16} />
           </button>
+
+          {settings?.providerId !== "agent" && onToggleAgentMode && (
+            <button
+              className={`agent-toggle${agentMode ? " on" : ""}`}
+              onClick={onToggleAgentMode}
+              title={t("agentMode.hint")}
+              aria-pressed={agentMode}
+              disabled={busy}
+            >
+              {t("agentMode.label")}
+            </button>
+          )}
 
           <button
             className={`icon-btn mic-btn${dictation.listening ? " live" : ""}`}

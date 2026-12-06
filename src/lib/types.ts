@@ -44,24 +44,27 @@ export interface Message {
   /** the message this one replies to; null for the root of a branch */
   parentId: string | null;
   /**
-   * Agent tool-call events for this turn (Agent provider only).
+   * Agent tool-call events for this turn.
    *
-   * The broker returns the Codex events with the result; the UI renders them
-   * as Rynex-style tool cards (thought + command) above the final answer, so
-   * the user can see what the agent actually did instead of only the answer.
+   * Two sources fill this: the Agent provider (the broker returns the
+   * Codex events with the result) and the browser loop (the frontend runs
+   * the tool loop itself for any other provider). Both render as
+   * Rynex-style tool cards (thought + command/file) above the final
+   * answer, so the user can see what the agent actually did instead of
+   * only the answer.
    */
   agentEvents?: AgentEvent[];
-  /** workspace path the agent ran in, for the file panel (Agent provider only) */
+  /** workspace path the agent ran in, for the file panel (agent turns only) */
   agentWorkspace?: string;
 }
 
 /**
- * One agent tool-call event, normalised from the broker's Codex JSONL items.
+ * One agent tool-call event, from the broker's Codex JSONL items (Agent
+ * provider) or from the browser loop (any other provider).
  *
- * The broker returns raw Codex events (`item.completed` with an
- * `agent_message` or `command_execution` item). The frontend only needs two
- * shapes: what the agent was thinking, and what command it ran + what came
- * back. Anything else (thread/turn markers) is dropped at normalisation.
+ * Three shapes: what the agent was thinking, what command it ran + what
+ * came back, and what file it touched + whether it worked. Anything else
+ * (thread/turn markers) is dropped at normalisation.
  */
 export type AgentEvent =
   | { kind: "thought"; text: string }
@@ -71,6 +74,14 @@ export type AgentEvent =
       output: string;
       exitCode: number | null;
       status: string;
+    }
+  | {
+      kind: "file";
+      action: "write" | "edit" | "delete" | "read" | "list";
+      path: string;
+      status: "ok" | "error" | "running";
+      /** tool result: file size, the read content, or the error */
+      detail?: string;
     };
 
 /**

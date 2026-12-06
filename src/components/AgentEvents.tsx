@@ -1,15 +1,18 @@
 import type { AgentEvent } from "../lib/types";
-import { IconCheck } from "./Icons";
+import { t } from "../lib/i18n";
+import { IconCheck, IconFile } from "./Icons";
 
 /**
  * Rynex-style tool-call cards for an Agent turn.
  *
- * The broker returns the Codex events with the result; this renders them
- * above the final answer, in the order the agent did them: the agent's
- * thoughts (collapsible, like Rynex's "Thought process") and the commands
- * it ran (a terminal card with the command, its output and its exit code).
- * A failed command shows its output open so the error is visible; a
- * successful one keeps it collapsed to keep the chat tidy.
+ * The broker returns the Codex events with the result; the browser loop
+ * builds the same shapes for any other provider. Both render above the
+ * final answer, in the order the agent did them: the agent's thoughts
+ * (collapsible, like Rynex's "Thought process"), the commands it ran (a
+ * terminal card with the command, its output and its exit code), and the
+ * files it touched (a file card with the action, the path and whether it
+ * worked). A failed command or file op shows its detail open so the error
+ * is visible; a successful one keeps it collapsed to keep the chat tidy.
  */
 export function AgentEvents({ events }: { events: AgentEvent[] }) {
   if (events.length === 0) return null;
@@ -24,6 +27,33 @@ export function AgentEvents({ events }: { events: AgentEvent[] }) {
             </summary>
             <div className="agent-thought-body">{ev.text}</div>
           </details>
+        ) : ev.kind === "file" ? (
+          <div key={i} className="agent-file">
+            <div className="agent-file-head">
+              <IconFile size={14} />
+              <span className="agent-file-action">{t(`agentFile.${ev.action}`)}</span>
+              <code className="agent-file-path" title={ev.path}>
+                {ev.path}
+              </code>
+              <span className={`agent-cmd-status ${ev.status === "ok" ? "ok" : ev.status === "error" ? "fail" : "run"}`}>
+                {ev.status === "ok" ? (
+                  <>
+                    <IconCheck size={13} /> done
+                  </>
+                ) : ev.status === "error" ? (
+                  "failed"
+                ) : (
+                  "running"
+                )}
+              </span>
+            </div>
+            {ev.detail?.trim() && (
+              <details className="agent-cmd-out" open={ev.status === "error"}>
+                <summary>{ev.status === "ok" ? "Detail" : "Detail (failed)"}</summary>
+                <pre>{ev.detail}</pre>
+              </details>
+            )}
+          </div>
         ) : (
           <div key={i} className="agent-cmd">
             <div className="agent-cmd-head">

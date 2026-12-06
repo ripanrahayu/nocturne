@@ -1710,3 +1710,75 @@ button.link {
   max-height: 240px;
   overflow: auto;
 }
+
+.agent-file {
+  border: 1px solid var(--ink-700);
+  border-radius: var(--radius-md);
+  background: var(--ink-850);
+  overflow: hidden;
+}
+
+.agent-file-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  color: var(--ink-200);
+}
+
+.agent-file-head svg {
+  flex-shrink: 0;
+  color: var(--ember);
+}
+
+.agent-file-action {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-100);
+}
+
+.agent-file-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-300);
+}
+
+/*
+ * Agent mode toggle in the composer: a small text chip, ember when on.
+ * It sits with the other composer actions; the model label owns the left
+ * of the row on its own, so this goes next to the library button.
+ */
+.agent-toggle {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  background: none;
+  border: 1px solid var(--ink-600);
+  border-radius: 999px;
+  color: var(--ink-300);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.agent-toggle:hover:not(:disabled) {
+  color: var(--paper);
+  border-color: var(--ink-400);
+}
+
+.agent-toggle.on {
+  color: var(--ember);
+  border-color: var(--ember);
+}
+
+.agent-toggle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

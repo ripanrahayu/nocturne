@@ -151,6 +151,259 @@ export async function readAgentFile(
   return { path: json.path, size: json.size, content: json.content ?? "" };
 }
 
+async function agentFilesPost(settings: Settings, suffix: string, body: unknown): Promise<any> {
+  const token = agentToken(settings);
+  if (!token) throw new Error("missing-token");
+  const res = await fetch(`${agentFilesBase()}${suffix}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (res.status === 401) throw new Error("unauthorized");
+  if (res.status === 400) throw new Error((await res.json().catch(() => ({}))).error || "bad-request");
+  if (res.status === 404) throw new Error("not-found");
+  if (res.status === 413) throw new Error("too-large");
+  if (!res.ok) throw new Error(`http-${res.status}`);
+  const json = await res.json();
+  if (!json.ok) throw new Error(json.error || "agent-files-failed");
+  return json;
+}
+
+/** Create or overwrite a workspace file (broker POST /v1/agent/write). */
+export async function writeAgentFile(
+  settings: Settings,
+  path: string,
+  content: string,
+): Promise<{ path: string; size: number }> {
+  const json = await agentFilesPost(settings, "/write", { path, content });
+  return { path: json.path, size: json.size };
+}
+
+/** Replace the first occurrence of oldText (broker POST /v1/agent/edit). */
+export async function editAgentFile(
+  settings: Settings,
+  path: string,
+  oldText: string,
+  newText: string,
+): Promise<{ path: string; size: number }> {
+  const json = await agentFilesPost(settings, "/edit", { path, oldText, newText });
+  return { path: json.path, size: json.size };
+}
+
+/** Delete a workspace file (broker POST /v1/agent/delete). */
+export async function deleteAgentFile(settings: Settings, path: string): Promise<{ path: string }> {
+  const json = await agentFilesPost(settings, "/delete", { path });
+  return { path: json.path };
+}
+
+/**
+ * The browser agent loop: any chat provider can create and edit files.
+ *
+ * The Agent provider runs its tool loop inside Codex on the VM. Every other
+ * provider has no tools, so the browser runs the loop itself: it asks the
+ * provider for one step at a time (a ```json tool call, or a final answer
+ * as plain text), executes the call against the broker's file endpoints,
+ * and feeds the result back as a user message. The loop reuses streamChat
+ * for every step, so River/Xingchi auth, the anthropic protocol, model
+ * mapping and reasoning effort all behave exactly like a normal chat.
+ */
+const LOOP_MAX_STEPS = 8;
+
+const LOOP_SYSTEM = [
+  "You are an agent with file tools in a workspace. Files are addressed by relative path (for example \"notes/todo.md\").",
+  "",
+  "Tools — use one at a time, one JSON block per reply:",
+  "- {\"tool\":\"list_files\"} — list all workspace files",
+  "- {\"tool\":\"read_file\",\"path\":\"...\"} — read a file (max 200 KB)",
+  "- {\"tool\":\"write_file\",\"path\":\"...\",\"content\":\"...\"} — create or overwrite a file",
+  "- {\"tool\":\"edit_file\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"} — replace the FIRST occurrence of oldText",
+  "- {\"tool\":\"delete_file\",\"path\":\"...\"} — delete a file",
+  "",
+  "Rules:",
+  "- To use a tool, reply with ONLY a ```json fenced block holding the tool call, optionally preceded by one short sentence saying what you are about to do.",
+  "- After each tool result, either call the next tool or give your final answer as plain text (no JSON block).",
+  "- Never invent file contents you have not read. Read a file before editing it.",
+  "- Keep each file under 200 KB. Do not write binary content.",
+  "- If a tool fails, read the error and either fix the call or explain it in your final answer.",
+].join("\n");
+
+type LoopTool = {
+  tool: "list_files" | "read_file" | "write_file" | "edit_file" | "delete_file";
+  path?: string;
+  content?: string;
+  oldText?: string;
+  newText?: string;
+};
+
+function parseLoopReply(text: string): { thought: string; tool: LoopTool | null } {
+  const fences = [...text.matchAll(/```json\s*([\s\S]*?)```/g)];
+  for (const m of fences) {
+    try {
+      const parsed = JSON.parse(m[1]);
+      if (parsed && typeof parsed.tool === "string") {
+        const before = text.slice(0, m.index ?? 0).trim();
+        return { thought: before, tool: parsed as LoopTool };
+      }
+    } catch {
+      // Not a tool call — keep looking at the next fence.
+    }
+  }
+  const trimmed = text.trim();
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed.tool === "string") return { thought: "", tool: parsed as LoopTool };
+    } catch {
+      // Plain text that merely looks like JSON.
+    }
+  }
+  return { thought: "", tool: null };
+}
+
+function toolResultText(tool: LoopTool, ok: boolean, detail: string): string {
+  const label = tool.path ? `${tool.tool} (${tool.path})` : tool.tool;
+  return `Tool ${label}: ${ok ? "OK" : "FAILED"} — ${detail}`;
+}
+
+export async function runBrowserAgent(req: ChatRequest, h: StreamHandlers): Promise<void> {
+  const settings = req.settings;
+  // Fail fast on a missing or rejected broker token, before the model
+  // spends any turns — and learn the workspace path for the file cards.
+  let workspace = "";
+  try {
+    const listed = await listAgentFiles(settings);
+    workspace = listed.workspace;
+  } catch (err) {
+    const m = err instanceof Error ? err.message : "";
+    h.onError(
+      m === "missing-token"
+        ? "Add the broker token in Settings → Agent first."
+        : m === "unauthorized"
+          ? "The broker token was rejected. Paste it in Settings → Agent."
+          : `Could not reach the workspace: ${m}`,
+    );
+    h.onDone("error");
+    return;
+  }
+
+  const events: AgentEvent[] = [];
+  const emit = () => h.onAgentEvents?.(events, workspace);
+  const system = [req.systemPrompt, LOOP_SYSTEM].filter((p) => p?.trim()).join("\n\n");
+  const history: Message[] = [...req.messages];
+
+  for (let step = 0; step < LOOP_MAX_STEPS; step++) {
+    if (req.signal?.aborted) {
+      h.onDone("aborted");
+      return;
+    }
+    let reply = "";
+    let stepError: string | null = null;
+    await streamChat(
+      {
+        settings: { ...settings, streaming: false },
+        model: req.model,
+        systemPrompt: system,
+        messages: history,
+        signal: req.signal,
+      },
+      {
+        onDelta: (t) => {
+          reply += t;
+        },
+        onUsage: (usage) => h.onUsage?.(usage),
+        onError: (message) => {
+          stepError = message;
+        },
+        onDone: () => {},
+      },
+    );
+    if (stepError) {
+      h.onError(stepError);
+      h.onDone("error");
+      return;
+    }
+
+    const { thought, tool } = parseLoopReply(reply);
+    if (!tool) {
+      h.onDelta(reply);
+      h.onDone("stop");
+      return;
+    }
+    if (thought) {
+      events.push({ kind: "thought", text: thought });
+      emit();
+    }
+    const action = tool.tool.replace("_file", "") as "write" | "edit" | "delete" | "read" | "list";
+    const fileEvent: AgentEvent = {
+      kind: "file",
+      action,
+      path: tool.path ?? "",
+      status: "running",
+    };
+    events.push(fileEvent);
+    emit();
+
+    let ok = true;
+    let detail = "";
+    try {
+      switch (tool.tool) {
+        case "list_files": {
+          const r = await listAgentFiles(settings);
+          detail =
+            r.files.length === 0
+              ? "workspace is empty"
+              : r.files.map((f) => `${f.path} (${f.size} B)`).join("\n");
+          break;
+        }
+        case "read_file": {
+          if (!tool.path) throw new Error("path is required");
+          const r = await readAgentFile(settings, tool.path);
+          detail = r.content.length > 4000 ? `${r.content.slice(0, 4000)}\n…(truncated)` : r.content;
+          break;
+        }
+        case "write_file": {
+          if (!tool.path || tool.content === undefined) throw new Error("path and content are required");
+          const r = await writeAgentFile(settings, tool.path, tool.content);
+          detail = `wrote ${r.size} bytes`;
+          break;
+        }
+        case "edit_file": {
+          if (!tool.path || tool.oldText === undefined || tool.newText === undefined)
+            throw new Error("path, oldText and newText are required");
+          const r = await editAgentFile(settings, tool.path, tool.oldText, tool.newText);
+          detail = `edited, now ${r.size} bytes`;
+          break;
+        }
+        case "delete_file": {
+          if (!tool.path) throw new Error("path is required");
+          await deleteAgentFile(settings, tool.path);
+          detail = "deleted";
+          break;
+        }
+        default:
+          throw new Error(`unknown tool: ${(tool as LoopTool).tool}`);
+      }
+    } catch (err) {
+      ok = false;
+      detail = err instanceof Error ? err.message : String(err);
+    }
+    fileEvent.status = ok ? "ok" : "error";
+    fileEvent.detail = detail;
+    emit();
+    history.push({
+      id: `loop-${step}`,
+      role: "user",
+      content: toolResultText(tool, ok, detail),
+      createdAt: Date.now(),
+      parentId: null,
+    });
+  }
+  h.onError(
+    "The agent stopped after 8 steps without a final answer. Try a smaller task, or say which file to write.",
+  );
+  h.onDone("error");
+}
+
 /** Strip our own extra fields down to what each API expects. */
 function toApiMessages(messages: Message[], provider: ProviderConfig, historyLimit: number) {
   const limit = historyLimit > 0 ? messages.slice(-historyLimit * 2) : messages;

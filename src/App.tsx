@@ -32,7 +32,7 @@ import { PROVIDERS, activeCustomEndpoint, modelInfo, resolveProvider, effortOpti
 import { fetchModels } from "./lib/models";
 import type { Attachment, Message, Settings } from "./lib/types";
 import { copyText, downloadFile } from "./lib/utils";
-import { streamChat } from "./lib/api";
+import { runBrowserAgent, streamChat } from "./lib/api";
 import { headAt, pathFromHead, siblingIndex, siblingsOf } from "./lib/tree";
 import { useSync } from "./lib/sync";
 import { isOwnerEmail, isPrivateInstance } from "./lib/env";
@@ -163,6 +163,13 @@ export default function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  /**
+   * Agent mode: when on, sends go through the browser agent loop, so the
+   * current provider can create and edit files in the workspace. Off by
+   * default — a normal chat must stay a normal chat. The Agent provider
+   * itself never uses the loop; it already runs its own in Codex.
+   */
+  const [agentMode, setAgentMode] = useState(false);
   const [settingsTab, setSettingsTab] = useState<"provider" | "generation" | "appearance" | "memory" | "data">("provider");
   /*
    * A signed-in account that has never picked a provider is asked to, once:
@@ -533,7 +540,14 @@ export default function App() {
       let turnText = "";
       let turnStop: string | undefined;
       let turnFailed = false;
-      await streamChat(
+      /*
+       * Agent mode routes this turn through the browser loop instead of a
+       * plain chat, so any provider can create and edit files. The Agent
+       * provider keeps its own path: its loop already lives in Codex.
+       */
+      const loopProvider = resolveProvider(settings);
+      const useLoop = agentMode && loopProvider.id !== "agent";
+      await (useLoop ? runBrowserAgent : streamChat)(
         { settings, model: modelId, systemPrompt: sysPrompt, messages: history, signal: controller.signal },
         {
           onDelta: (text) => {
@@ -604,7 +618,7 @@ export default function App() {
         setAutoContinue({ id: realId, round: 1 });
       }
     },
-    [defaultModel, settings, store],
+    [defaultModel, settings, store, agentMode],
   );
 
   const send = useCallback(
@@ -659,7 +673,11 @@ export default function App() {
       let turnText = "";
       let turnStop: string | undefined;
       let turnFailed = false;
-      void streamChat(
+      // Same branch as runTurn: agent mode re-runs the turn through the
+      // browser loop (except the Agent provider, which has its own loop).
+      const regenProvider = resolveProvider(settings);
+      const regenLoop = agentMode && regenProvider.id !== "agent";
+      void (regenLoop ? runBrowserAgent : streamChat)(
         {
           settings,
           model: conversation.model,
@@ -719,7 +737,7 @@ export default function App() {
         }
       });
     },
-    [busy, conversation, settings, store],
+    [busy, conversation, settings, store, agentMode],
   );
 
   /**
@@ -1682,6 +1700,8 @@ export default function App() {
           muteDictation={speakTick}
           onOpenLibrary={() => setLibraryOpen(true)}
           rateLeft={rateLeft}
+          agentMode={agentMode}
+          onToggleAgentMode={() => setAgentMode((v) => !v)}
         />
         </div>
         {tab === "chat" && !chatOpen && (
