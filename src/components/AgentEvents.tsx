@@ -1,6 +1,6 @@
 import type { AgentEvent } from "../lib/types";
 import { t } from "../lib/i18n";
-import { IconCheck, IconFile } from "./Icons";
+import { IconCheck, IconFile, IconGlobe, IconRocket, IconSlash } from "./Icons";
 
 /**
  * Rynex-style tool-call cards for an Agent turn.
@@ -14,7 +14,20 @@ import { IconCheck, IconFile } from "./Icons";
  * worked). A failed command or file op shows its detail open so the error
  * is visible; a successful one keeps it collapsed to keep the chat tidy.
  */
-export function AgentEvents({ events }: { events: AgentEvent[] }) {
+/**
+ * A risky action the broker is holding for the user's verdict (delete,
+ * deploy). The buttons resolve the promise the browser loop is waiting
+ * on; the loop then tells the broker and retries the action once, or
+ * drops it and tells the model not to retry. The card stays in the
+ * transcript with its final verdict, so the decision is visible later.
+ */
+export function AgentEvents({
+  events,
+  onApprovalDecision,
+}: {
+  events: AgentEvent[];
+  onApprovalDecision?: (id: string, approved: boolean) => void;
+}) {
   if (events.length === 0) return null;
   return (
     <div className="agent-events" aria-label="Agent activity">
@@ -54,7 +67,103 @@ export function AgentEvents({ events }: { events: AgentEvent[] }) {
               </details>
             )}
           </div>
-        ) : (
+        ) : ev.kind === "fetch" ? (
+          <div key={i} className="agent-fetch">
+            <div className="agent-file-head">
+              <IconGlobe size={14} />
+              <span className="agent-file-action">{t("agentFetch.fetch")}</span>
+              <code className="agent-file-path" title={ev.url}>
+                {ev.url}
+              </code>
+              <span className={`agent-cmd-status ${ev.status === "ok" ? "ok" : ev.status === "error" ? "fail" : "run"}`}>
+                {ev.status === "ok" ? (
+                  <>
+                    <IconCheck size={13} /> done
+                  </>
+                ) : ev.status === "error" ? (
+                  "failed"
+                ) : (
+                  "running"
+                )}
+              </span>
+            </div>
+            {ev.detail?.trim() && (
+              <details className="agent-cmd-out" open={ev.status === "error"}>
+                <summary>{ev.status === "ok" ? "Detail" : "Detail (failed)"}</summary>
+                <pre>{ev.detail}</pre>
+              </details>
+            )}
+          </div>
+        ) : ev.kind === "deploy" ? (
+          <div key={i} className="agent-deploy">
+            <div className="agent-file-head">
+              <IconRocket size={14} />
+              <span className="agent-file-action">{t("agentDeploy.deploy")}</span>
+              <code className="agent-file-path" title={ev.jobId}>
+                {ev.jobId}
+              </code>
+              <span className={`agent-cmd-status ${ev.status === "ready" ? "ok" : ev.status === "error" ? "fail" : "run"}`}>
+                {ev.status === "ready" ? (
+                  <>
+                    <IconCheck size={13} /> {t("agentDeploy.ready")}
+                  </>
+                ) : ev.status === "error" ? (
+                  t("agentDeploy.failed")
+                ) : (
+                  t("agentDeploy.building")
+                )}
+              </span>
+            </div>
+            {ev.url && (
+              <div className="agent-deploy-url">
+                <a href={ev.url} target="_blank" rel="noreferrer">
+                  {ev.url}
+                </a>
+              </div>
+            )}
+            {ev.detail?.trim() && (
+              <details className="agent-cmd-out" open={ev.status === "error"}>
+                <summary>{ev.status === "ready" ? "Detail" : "Detail (failed)"}</summary>
+                <pre>{ev.detail}</pre>
+              </details>
+            )}
+          </div>
+        ) : ev.kind === "approval" ? (
+          <div key={i} className="agent-approval">
+            <div className="agent-file-head">
+              <IconSlash size={14} />
+              <span className="agent-file-action">{t("agentApproval.title")}</span>
+              <code className="agent-file-path" title={ev.detail}>
+                {ev.detail}
+              </code>
+              <span
+                className={`agent-cmd-status ${ev.status === "approved" ? "ok" : ev.status === "denied" ? "fail" : "run"}`}
+              >
+                {ev.status === "approved"
+                  ? t("agentApproval.approved")
+                  : ev.status === "denied"
+                    ? t("agentApproval.denied")
+                    : t("agentApproval.pending")}
+              </span>
+            </div>
+            {ev.status === "pending" && onApprovalDecision && (
+              <div className="agent-approval-actions">
+                <button
+                  className="agent-approval-yes"
+                  onClick={() => onApprovalDecision(ev.id, true)}
+                >
+                  {t("agentApproval.approve")}
+                </button>
+                <button
+                  className="agent-approval-no"
+                  onClick={() => onApprovalDecision(ev.id, false)}
+                >
+                  {t("agentApproval.deny")}
+                </button>
+              </div>
+            )}
+          </div>
+        ) : ev.kind === "command" ? (
           <div key={i} className="agent-cmd">
             <div className="agent-cmd-head">
               <span className="agent-cmd-prompt" aria-hidden="true">&gt;_</span>
@@ -80,7 +189,7 @@ export function AgentEvents({ events }: { events: AgentEvent[] }) {
               </details>
             )}
           </div>
-        ),
+        ) : null,
       )}
     </div>
   );

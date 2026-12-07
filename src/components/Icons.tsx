@@ -20,6 +20,21 @@ function Svg({ size = 16, children, ...rest }: P) {
   );
 }
 
+export const IconGlobe = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" />
+  </Svg>
+);
+
+export const IconRocket = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 2.5c3.2 1.8 4.8 5 4.8 8.5l-2.3 3.2h-5L7.2 11c0-3.5 1.6-6.7 4.8-8.5z" />
+    <circle cx="12" cy="9" r="1.7" />
+    <path d="M9.5 14.2 8 20.5l4-2.3 4 2.3-1.5-6.3" />
+  </Svg>
+);
+
 export const IconMenu = (p: P) => (
   <Svg {...p}>
     <path d="M3 6h18M3 12h18M3 18h18" />

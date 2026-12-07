@@ -1718,6 +1718,77 @@ button.link {
   overflow: hidden;
 }
 
+/* A fetched web page renders like a file card: same frame, globe icon. */
+.agent-fetch {
+  border: 1px solid var(--ink-700);
+  border-radius: var(--radius-md);
+  background: var(--ink-850);
+  overflow: hidden;
+}
+
+/* A deploy renders like a file card, with the production URL below. */
+.agent-deploy {
+  border: 1px solid var(--ink-700);
+  border-radius: var(--radius-md);
+  background: var(--ink-850);
+  overflow: hidden;
+}
+
+.agent-deploy-url {
+  padding: 0 10px 8px;
+  font-size: 12.5px;
+}
+
+.agent-deploy-url a {
+  color: var(--ember);
+  word-break: break-all;
+}
+
+/*
+ * An approval card: the broker is holding a delete or a deploy and the
+ * user has the final word. Amber frame so it reads as "stop and look",
+ * not as another file card, with Setuju in ember and Tolak quiet.
+ */
+.agent-approval {
+  border: 1px solid var(--ember);
+  border-radius: var(--radius-md);
+  background: var(--ink-850);
+  overflow: hidden;
+}
+
+.agent-approval-actions {
+  display: flex;
+  gap: 8px;
+  padding: 0 10px 10px;
+}
+
+.agent-approval-yes {
+  padding: 6px 14px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--ember);
+  color: var(--ink-950);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.agent-approval-no {
+  padding: 6px 14px;
+  border: 1px solid var(--ink-600);
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink-300);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.agent-approval-no:hover {
+  color: var(--paper);
+  border-color: var(--ink-400);
+}
+
 .agent-file-head {
   display: flex;
   align-items: center;

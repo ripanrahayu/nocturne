@@ -89,6 +89,77 @@
   color: var(--ink-400);
 }
 
+/* Files / MCP tabs in the panel head. */
+.ws-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--ink-800);
+  padding-bottom: 8px;
+}
+
+.ws-tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--ink-300);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.ws-tab.on {
+  color: var(--ember);
+  border-bottom-color: var(--ember);
+}
+
+/* MCP tab: server list + add form. */
+.ws-mcp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ws-mcp .ws-note {
+  padding: 4px;
+  text-align: left;
+  line-height: 1.5;
+}
+
+.ws-mcp-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--ink-800);
+  padding-top: 12px;
+}
+
+.ws-mcp-form input {
+  background: var(--ink-800);
+  border: 1px solid var(--ink-700);
+  border-radius: var(--radius-md, 10px);
+  color: var(--ink-100);
+  font-size: 13.5px;
+  padding: 9px 10px;
+}
+
+.ws-mcp-add {
+  align-self: flex-start;
+  background: var(--ember);
+  border: none;
+  border-radius: 999px;
+  color: var(--ink-950);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.ws-mcp-add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .ws-note {
   padding: 18px 4px;
   color: var(--ink-300);

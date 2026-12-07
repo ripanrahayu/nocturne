@@ -82,7 +82,49 @@ export type AgentEvent =
       status: "ok" | "error" | "running";
       /** tool result: file size, the read content, or the error */
       detail?: string;
+    }
+  | {
+      kind: "fetch";
+      url: string;
+      status: "ok" | "error" | "running";
+      /** tool result: HTTP status + a snippet of the page, or the error */
+      detail?: string;
+    }
+  | {
+      kind: "deploy";
+      jobId: string;
+      status: "building" | "ready" | "error";
+      /** production URL once the deploy is ready */
+      url?: string;
+      /** tool result: build status, the error, or the deploy URL */
+      detail?: string;
+    }
+  | {
+      kind: "approval";
+      id: string;
+      /** what the agent wants to do: "delete_file" or "deploy" */
+      action: string;
+      /** human-readable description from the broker, e.g. "Delete notes/todo.md" */
+      detail: string;
+      status: "pending" | "approved" | "denied";
     };
+
+/**
+ * One MCP server registered in the broker's Codex config
+ * (~/.codex/config.toml, [mcp_servers.<name>]).
+ *
+ * Codex reads the config on every invocation, so a server added here
+ * applies to the next Agent run with no broker restart. The first
+ * server is the fetch server (command "npx", args
+ * ["-y", "@modelcontextprotocol/server-fetch"]); GitHub MCP needs a
+ * personal access token the user creates, so it is added later.
+ */
+export interface McpServer {
+  name: string;
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+}
 
 /**
  * A conversation is a tree. `messages` is a flat map, and the visible thread is

@@ -292,6 +292,14 @@ export default function App() {
   // If a Google sign-in came back with an error, show the account modal so the
   // message is visible instead of silently dropping the user on the app.
   const abortRef = useRef<AbortController | null>(null);
+  /*
+   * Pending approval cards, by approval id. The browser loop waits on
+   * the promise a card creates; the card's Setuju/Tolak tap resolves
+   * it, and the loop then tells the broker and retries the action once
+   * (approved) or drops it (denied). A ref, not state: the map must
+   * survive re-renders and the loop holds the promise, not the UI.
+   */
+  const approvalResolvers = useRef(new Map<string, (approved: boolean) => void>());
   const scrollRef = useRef<HTMLDivElement>(null);
   const pinnedToBottom = useRef(true);
   const [streamId, setStreamId] = useState<string | null>(null);
@@ -432,6 +440,27 @@ export default function App() {
    * Create `user` as a child of `parentId`, then stream the reply as its child.
    * Everything already under `parentId` stays put — a new sibling branch appears.
    */
+  /**
+   * The browser loop's approval hook: it asks, the approval card waits
+   * for the tap, and this promise resolves with the verdict. Stable
+   * identity so the memoised MessageView does not re-render on it.
+   */
+  const requestApproval = useCallback(
+    (approval: { id: string; action: string; detail: string }) =>
+      new Promise<boolean>((resolve) => {
+        approvalResolvers.current.set(approval.id, resolve);
+      }),
+    [],
+  );
+
+  const handleApprovalDecision = useCallback((id: string, approved: boolean) => {
+    const resolve = approvalResolvers.current.get(id);
+    if (resolve) {
+      approvalResolvers.current.delete(id);
+      resolve(approved);
+    }
+  }, []);
+
   const runTurn = useCallback(
     async (convId: string, parentId: string | null, userMsg: Message, history: Message[]) => {
       const modelId = store.conversations.find((c) => c.id === convId)?.model ?? defaultModel;
@@ -548,7 +577,14 @@ export default function App() {
       const loopProvider = resolveProvider(settings);
       const useLoop = agentMode && loopProvider.id !== "agent";
       await (useLoop ? runBrowserAgent : streamChat)(
-        { settings, model: modelId, systemPrompt: sysPrompt, messages: history, signal: controller.signal },
+        {
+          settings,
+          model: modelId,
+          systemPrompt: sysPrompt,
+          messages: history,
+          signal: controller.signal,
+          onApproval: requestApproval,
+        },
         {
           onDelta: (text) => {
             turnText += text;
@@ -684,6 +720,7 @@ export default function App() {
           systemPrompt: conversation.systemPrompt || settings.systemPrompt,
           messages: history,
           signal: controller.signal,
+          onApproval: requestApproval,
         },
         {
           onDelta: (t) => {
@@ -1620,6 +1657,7 @@ export default function App() {
                   isLast={m.id === lastAssistantId}
                   busy={busy}
                   onRegenerate={regenerate}
+                  onApprovalDecision={handleApprovalDecision}
                   onEdit={editAndResend}
                   onSwitchBranch={onSwitchBranch}
                   onDeleteBranch={onDeleteBranch}

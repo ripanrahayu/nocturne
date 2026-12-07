@@ -1,4 +1,4 @@
-import type { AgentEvent, Message, ProviderConfig, Settings, Usage } from "./types";
+import type { AgentEvent, McpServer, Message, ProviderConfig, Settings, Usage } from "./types";
 import { activeCustomEndpoint, apiKeyForProvider, effortValue, modelForProvider, priceFor, PROVIDERS, resolveProvider } from "./providers";
 import { ensureFresh, loadSession } from "./supabase";
 import { slimMessagesForSend } from "./payload";
@@ -85,6 +85,31 @@ export interface ChatRequest {
   signal: AbortSignal;
   /** Set by streamChat for providers that authenticate with a session token. */
   authorization?: string;
+  /**
+   * Called by the browser loop when the broker holds a risky action for
+   * approval (delete, deploy). The app shows the approval card and
+   * resolves with the user's tap; the loop then approves or denies the
+   * action at the broker and retries it once if approved.
+   */
+  onApproval?: (approval: { id: string; action: string; detail: string }) => Promise<boolean>;
+}
+
+/**
+ * The broker held a risky action for approval (HTTP 428). Carries the
+ * approval id the frontend shows on its card and sends back with the
+ * retry once the user taps Setuju.
+ */
+export class ApprovalRequired extends Error {
+  approvalId: string;
+  action: string;
+  detail: string;
+  constructor(approvalId: string, action: string, detail: string) {
+    super("approval_required");
+    this.name = "ApprovalRequired";
+    this.approvalId = approvalId;
+    this.action = action;
+    this.detail = detail;
+  }
 }
 
 function providerFor(settings: Settings): ProviderConfig {
@@ -161,6 +186,10 @@ async function agentFilesPost(settings: Settings, suffix: string, body: unknown)
   });
   if (res.status === 401) throw new Error("unauthorized");
   if (res.status === 400) throw new Error((await res.json().catch(() => ({}))).error || "bad-request");
+  if (res.status === 428) {
+    const j = await res.json().catch(() => ({}));
+    throw new ApprovalRequired(j.approvalId ?? "", j.action ?? "", j.detail ?? "");
+  }
   if (res.status === 404) throw new Error("not-found");
   if (res.status === 413) throw new Error("too-large");
   if (!res.ok) throw new Error(`http-${res.status}`);
@@ -190,10 +219,96 @@ export async function editAgentFile(
   return { path: json.path, size: json.size };
 }
 
-/** Delete a workspace file (broker POST /v1/agent/delete). */
-export async function deleteAgentFile(settings: Settings, path: string): Promise<{ path: string }> {
-  const json = await agentFilesPost(settings, "/delete", { path });
+/** Delete a workspace file (broker POST /v1/agent/delete). Without an
+ * approvalId the broker holds the request (428) — the caller shows the
+ * approval card and retries with the id once the user taps Setuju. */
+export async function deleteAgentFile(
+  settings: Settings,
+  path: string,
+  approvalId?: string,
+): Promise<{ path: string }> {
+  const json = await agentFilesPost(
+    settings,
+    "/delete",
+    approvalId ? { path, approvalId } : { path },
+  );
   return { path: json.path };
+}
+
+/** Approve or deny a pending risky action (broker POST /v1/agent/approve).
+ * A denial returns {ok:false, error:"approval_denied"} — it is a normal
+ * answer, not a throw, so the caller can tell the model not to retry. */
+export async function approveAgentAction(
+  settings: Settings,
+  approvalId: string,
+  approved: boolean,
+): Promise<{ ok: boolean; action?: string; detail?: string; error?: string }> {
+  const token = agentToken(settings);
+  if (!token) throw new Error("missing-token");
+  const res = await fetch(`${agentFilesBase()}/approve`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ approvalId, approved }),
+  });
+  if (res.status === 401) throw new Error("unauthorized");
+  if (!res.ok) throw new Error(`http-${res.status}`);
+  return (await res.json()) as { ok: boolean; action?: string; detail?: string; error?: string };
+}
+
+/** Fetch a public URL server-side (broker POST /v1/agent/web_fetch). */
+export async function webFetch(
+  settings: Settings,
+  url: string,
+): Promise<{ url: string; status: number; contentType: string; text: string }> {
+  const json = await agentFilesPost(settings, "/web_fetch", { url });
+  return { url: json.url, status: json.status, contentType: json.contentType ?? "", text: json.text ?? "" };
+}
+
+/** List the MCP servers in the broker's Codex config (broker GET /v1/agent/mcp/servers). */
+export async function listMcpServers(settings: Settings): Promise<McpServer[]> {
+  const json = await agentFilesFetch(settings, "/mcp/servers");
+  return (json.servers ?? []) as McpServer[];
+}
+
+/** Register an MCP server in the broker's Codex config (broker POST /v1/agent/mcp/servers). */
+export async function addMcpServer(
+  settings: Settings,
+  server: { name: string; command: string; args: string[]; env?: Record<string, string> },
+): Promise<{ name: string }> {
+  const json = await agentFilesPost(settings, "/mcp/servers", server);
+  return { name: json.name };
+}
+
+/** Start a deploy job (broker POST /v1/agent/deploy). Like delete, it
+ * holds with a 428 until the caller retries with the approval id. */
+export async function startDeploy(
+  settings: Settings,
+  message?: string,
+  approvalId?: string,
+): Promise<{ jobId: string; status: string }> {
+  const json = await agentFilesPost(
+    settings,
+    "/deploy",
+    approvalId ? { message: message ?? "", approvalId } : { message: message ?? "" },
+  );
+  return { jobId: json.jobId, status: json.status };
+}
+
+export interface DeployJob {
+  id: string;
+  status: "building" | "ready" | "error";
+  message: string;
+  steps: string[];
+  url: string | null;
+  detail: string;
+  created: number;
+  updated: number;
+}
+
+/** Poll a deploy job (broker GET /v1/agent/deploy?job=<id>). */
+export async function getDeployStatus(settings: Settings, jobId: string): Promise<DeployJob> {
+  const json = await agentFilesFetch(settings, `/deploy?job=${encodeURIComponent(jobId)}`);
+  return json.job as DeployJob;
 }
 
 /**
@@ -218,6 +333,8 @@ const LOOP_SYSTEM = [
   "- {\"tool\":\"write_file\",\"path\":\"...\",\"content\":\"...\"} — create or overwrite a file",
   "- {\"tool\":\"edit_file\",\"path\":\"...\",\"oldText\":\"...\",\"newText\":\"...\"} — replace the FIRST occurrence of oldText",
   "- {\"tool\":\"delete_file\",\"path\":\"...\"} — delete a file",
+  "- {\"tool\":\"web_fetch\",\"url\":\"https://...\"} — fetch a public web page (returns up to ~4000 characters of text)",
+  "- {\"tool\":\"deploy\",\"message\":\"...\"} — deploy the workspace to production (commit + push; Vercel auto-deploys)",
   "",
   "Rules:",
   "- To use a tool, reply with ONLY a ```json fenced block holding the tool call, optionally preceded by one short sentence saying what you are about to do.",
@@ -225,14 +342,17 @@ const LOOP_SYSTEM = [
   "- Never invent file contents you have not read. Read a file before editing it.",
   "- Keep each file under 200 KB. Do not write binary content.",
   "- If a tool fails, read the error and either fix the call or explain it in your final answer.",
+  "- Deleting a file or deploying asks the user for approval first. If the user declines, do not retry that action.",
 ].join("\n");
 
 type LoopTool = {
-  tool: "list_files" | "read_file" | "write_file" | "edit_file" | "delete_file";
+  tool: "list_files" | "read_file" | "write_file" | "edit_file" | "delete_file" | "web_fetch" | "deploy";
   path?: string;
   content?: string;
   oldText?: string;
   newText?: string;
+  url?: string;
+  message?: string;
 };
 
 function parseLoopReply(text: string): { thought: string; tool: LoopTool | null } {
@@ -261,7 +381,8 @@ function parseLoopReply(text: string): { thought: string; tool: LoopTool | null 
 }
 
 function toolResultText(tool: LoopTool, ok: boolean, detail: string): string {
-  const label = tool.path ? `${tool.tool} (${tool.path})` : tool.tool;
+  const target = tool.path ?? tool.url;
+  const label = target ? `${tool.tool} (${target})` : tool.tool;
   return `Tool ${label}: ${ok ? "OK" : "FAILED"} — ${detail}`;
 }
 
@@ -288,6 +409,54 @@ export async function runBrowserAgent(req: ChatRequest, h: StreamHandlers): Prom
 
   const events: AgentEvent[] = [];
   const emit = () => h.onAgentEvents?.(events, workspace);
+
+  /**
+   * Run a risky tool call (delete, deploy) through the approval gate.
+   *
+   * The broker holds the first call with a 428 and an approval id; the
+   * loop shows the approval card, waits for the user's tap, tells the
+   * broker the verdict, and retries the call once with the id when
+   * approved. A denial is not an error — it becomes a tool result that
+   * tells the model the user declined and not to retry, so the loop
+   * cannot spin on the same delete or deploy forever. Aborting the
+   * turn while the card is open resolves the wait as a denial, and the
+   * loop's own abort check at the top of the next step stops it.
+   */
+  async function runWithApproval<T>(fn: (approvalId?: string) => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (err) {
+      if (!(err instanceof ApprovalRequired)) throw err;
+      if (!req.onApproval) throw new Error("approval required but no approval handler");
+      const approvalEvent: AgentEvent = {
+        kind: "approval",
+        id: err.approvalId,
+        action: err.action,
+        detail: err.detail,
+        status: "pending",
+      };
+      events.push(approvalEvent);
+      emit();
+      const approved = await Promise.race([
+        req.onApproval({ id: err.approvalId, action: err.action, detail: err.detail }),
+        new Promise<boolean>((resolve) => {
+          if (req.signal) {
+            req.signal.addEventListener("abort", () => resolve(false), { once: true });
+          }
+        }),
+      ]);
+      approvalEvent.status = approved ? "approved" : "denied";
+      emit();
+      if (!approved) {
+        await approveAgentAction(settings, err.approvalId, false).catch(() => {});
+        if (req.signal?.aborted) throw new Error("aborted");
+        throw new Error("USER_DECLINED");
+      }
+      await approveAgentAction(settings, err.approvalId, true);
+      if (req.signal?.aborted) throw new Error("aborted");
+      return await fn(err.approvalId);
+    }
+  }
   const system = [req.systemPrompt, LOOP_SYSTEM].filter((p) => p?.trim()).join("\n\n");
   const history: Message[] = [...req.messages];
 
@@ -333,15 +502,27 @@ export async function runBrowserAgent(req: ChatRequest, h: StreamHandlers): Prom
       events.push({ kind: "thought", text: thought });
       emit();
     }
-    const action = tool.tool.replace("_file", "") as "write" | "edit" | "delete" | "read" | "list";
-    const fileEvent: AgentEvent = {
-      kind: "file",
-      action,
-      path: tool.path ?? "",
-      status: "running",
-    };
-    events.push(fileEvent);
-    emit();
+    // A fetch is its own card shape (URL, not a file path) and a deploy
+    // is its own card too (job id + live status); every file tool shares
+    // the file card. Both shapes carry status + detail, so the
+    // completion code below works on either without a cast. Deploy
+    // manages its own card inside its case (it polls for minutes), so
+    // no generic card is created for it here.
+    const toolEvent: AgentEvent | null =
+      tool.tool === "deploy"
+        ? null
+        : tool.tool === "web_fetch"
+          ? { kind: "fetch", url: tool.url ?? "", status: "running" }
+          : {
+              kind: "file",
+              action: tool.tool.replace("_file", "") as "write" | "edit" | "delete" | "read" | "list",
+              path: tool.path ?? "",
+              status: "running",
+            };
+    if (toolEvent) {
+      events.push(toolEvent);
+      emit();
+    }
 
     let ok = true;
     let detail = "";
@@ -376,20 +557,73 @@ export async function runBrowserAgent(req: ChatRequest, h: StreamHandlers): Prom
         }
         case "delete_file": {
           if (!tool.path) throw new Error("path is required");
-          await deleteAgentFile(settings, tool.path);
+          await runWithApproval((approvalId) => deleteAgentFile(settings, tool.path!, approvalId));
           detail = "deleted";
+          break;
+        }
+        case "web_fetch": {
+          if (!tool.url) throw new Error("url is required");
+          const r = await webFetch(settings, tool.url);
+          const snippet = r.text.length > 4000 ? `${r.text.slice(0, 4000)}\n…(truncated)` : r.text;
+          detail = `HTTP ${r.status}${r.contentType ? ` (${r.contentType})` : ""}\n${snippet}`;
+          break;
+        }
+        case "deploy": {
+          const started = await runWithApproval((approvalId) =>
+            startDeploy(settings, tool.message, approvalId),
+          );
+          const deployEvent: AgentEvent = {
+            kind: "deploy",
+            jobId: started.jobId,
+            status: "building",
+          };
+          events.push(deployEvent);
+          emit();
+          // Poll until the job lands or fails (max ~5 minutes, the
+          // broker's own poll timeout). The card updates live.
+          let job = await getDeployStatus(settings, started.jobId);
+          for (let i = 0; i < 30 && job.status === "building"; i++) {
+            if (req.signal?.aborted) throw new Error("aborted");
+            await new Promise((r) => setTimeout(r, 10000));
+            job = await getDeployStatus(settings, started.jobId);
+            deployEvent.status = job.status;
+            deployEvent.url = job.url ?? undefined;
+            deployEvent.detail = job.steps.length > 0 ? job.steps.join("\n") : undefined;
+            emit();
+          }
+          if (job.status === "ready") {
+            detail = `deployed: ${job.url ?? ""}`;
+          } else {
+            deployEvent.status = "error";
+            deployEvent.detail = job.detail || "deploy failed";
+            emit();
+            throw new Error(
+              job.status === "error"
+                ? job.detail || "deploy failed"
+                : "deploy timed out — check the Vercel dashboard",
+            );
+          }
           break;
         }
         default:
           throw new Error(`unknown tool: ${(tool as LoopTool).tool}`);
       }
     } catch (err) {
-      ok = false;
-      detail = err instanceof Error ? err.message : String(err);
+      if (err instanceof Error && err.message === "USER_DECLINED") {
+        // Not a failure: the user said no. Tell the model plainly so it
+        // does not ask again or loop on the same action.
+        ok = true;
+        detail = "The user declined this action — do not retry it.";
+      } else {
+        ok = false;
+        detail = err instanceof Error ? err.message : String(err);
+      }
     }
-    fileEvent.status = ok ? "ok" : "error";
-    fileEvent.detail = detail;
-    emit();
+    if (toolEvent) {
+      toolEvent.status = ok ? "ok" : "error";
+      toolEvent.detail = detail;
+      emit();
+    }
     history.push({
       id: `loop-${step}`,
       role: "user",

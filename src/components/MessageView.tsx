@@ -73,6 +73,8 @@ interface Props {
   onPushCode?: (lang: string, code: string) => void;
   /** The reply hit the token ceiling and can be picked up where it stopped. */
   truncated?: boolean;
+  /** Resolve a pending approval card (delete/deploy) with the user's tap. */
+  onApprovalDecision?: (id: string, approved: boolean) => void;
   onContinue?: (id: string) => void;
   onFollowUp?: (question: string) => void;
 }
@@ -99,6 +101,7 @@ function MessageViewInner({
   onContinue,
   onPushMessage,
   onPushCode,
+  onApprovalDecision,
 }: Props) {
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -260,7 +263,7 @@ function MessageViewInner({
               cards and thought process.
             */}
             {message.agentEvents && message.agentEvents.length > 0 && (
-              <AgentEvents events={message.agentEvents} />
+              <AgentEvents events={message.agentEvents} onApprovalDecision={onApprovalDecision} />
             )}
             {/*
               Some models deliver a whole answer in one lump, which makes the
