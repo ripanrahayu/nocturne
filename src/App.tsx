@@ -96,6 +96,14 @@ import { followUps } from "./lib/followups";
  * question or a model that answers directly, not a retry of the same thing.
  */
 const budgetMessage = () => t("error.budgetReply");
+  // An empty turn is an error whatever stopped it, not only when the model
+  // ran out of output budget: otherwise the chat shows an empty bubble.
+  // `failed` is true when onError already reported a (more specific) error,
+  // which must not be overwritten here.
+  const emptyTurnError = (stopReason: string | undefined, text: string, failed: boolean): string | undefined => {
+    if (failed || text.trim()) return undefined;
+    return isLengthStop(stopReason) ? budgetMessage() : t("error.emptyReply");
+  };
 
 /** Narrow enough that long labels must be shortened. */
 const NARROW_QUERY = "(max-width: 560px)";
@@ -620,9 +628,10 @@ export default function App() {
           },
           onDone: (stopReason) => {
             turnStop = stopReason;
+            const emptyError = emptyTurnError(stopReason, turnText, turnFailed);
             store.updateMessage(convId, assistantId, {
               stopReason,
-              error: isLengthStop(stopReason) && !turnText.trim() ? budgetMessage() : undefined,
+              ...(emptyError !== undefined ? { error: emptyError } : {}),
             });
           },
           onError: (message) => {
@@ -757,9 +766,10 @@ export default function App() {
              * always looked empty and hid every truncated regeneration.
              */
             turnStop = stopReason;
+            const emptyError = emptyTurnError(stopReason, turnText, turnFailed);
             store.updateMessage(conversation.id, assistantId, {
               stopReason,
-              error: isLengthStop(stopReason) && !turnText.trim() ? budgetMessage() : undefined,
+              ...(emptyError !== undefined ? { error: emptyError } : {}),
             });
           },
           onError: (message) => {

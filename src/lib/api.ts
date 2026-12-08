@@ -135,7 +135,7 @@ export interface AgentFile {
  * workspace, not to one provider.
  */
 export function agentToken(settings: Settings): string {
-  return apiKeyFor(settings) || (settings.keys["custom"] ?? "").trim();
+  return apiKeyFor(settings) || (settings.keys["agent"] ?? "").trim() || (settings.keys["custom"] ?? "").trim();
 }
 
 function agentFilesBase(): string {
@@ -377,7 +377,8 @@ function parseLoopReply(text: string): { thought: string; tool: LoopTool | null 
       // Plain text that merely looks like JSON.
     }
   }
-  return { thought: "", tool: null };
+  // Plain text is the answer itself, not an empty thought.
+  return { thought: trimmed, tool: null };
 }
 
 function toolResultText(tool: LoopTool, ok: boolean, detail: string): string {
@@ -459,6 +460,8 @@ export async function runBrowserAgent(req: ChatRequest, h: StreamHandlers): Prom
   }
   const system = [req.systemPrompt, LOOP_SYSTEM].filter((p) => p?.trim()).join("\n\n");
   const history: Message[] = [...req.messages];
+  // An empty first reply is retried once (see the no-tool branch below).
+  let emptyRetries = 0;
 
   for (let step = 0; step < LOOP_MAX_STEPS; step++) {
     if (req.signal?.aborted) {
@@ -494,6 +497,25 @@ export async function runBrowserAgent(req: ChatRequest, h: StreamHandlers): Prom
 
     const { thought, tool } = parseLoopReply(reply);
     if (!tool) {
+      if (!reply.trim()) {
+        // The model said nothing: an empty reply is not a final answer.
+        console.warn("[agent loop] empty reply from model", { step, maxSteps: LOOP_MAX_STEPS, emptyRetries });
+        if (emptyRetries < 1) {
+          emptyRetries += 1;
+          // Ask once more instead of ending on an empty bubble.
+          history.push({
+            id: `loop-${step}-empty`,
+            role: "user",
+            content: "Your previous reply was empty. Please respond with text or a tool call.",
+            createdAt: Date.now(),
+            parentId: null,
+          });
+          continue;
+        }
+        h.onError("Model mengembalikan balasan kosong. Coba lagi.");
+        h.onDone("error");
+        return;
+      }
       h.onDelta(reply);
       h.onDone("stop");
       return;
@@ -1052,24 +1074,69 @@ export async function streamChat(req: ChatRequest, h: StreamHandlers): Promise<v
         .filter((b: { type: string }) => b.type === "text")
         .map((b: { text: string }) => b.text)
         .join("");
-      h.onDelta(text);
-      const usage: Usage = {
-        inputTokens: json.usage?.input_tokens ?? 0,
-        outputTokens: json.usage?.output_tokens ?? 0,
-        costUsd: priceFor(req.model, json.usage?.input_tokens ?? 0, json.usage?.output_tokens ?? 0),
-      };
-      h.onUsage(usage);
-      h.onDone(json.stop_reason);
+      if (!text.trim()) {
+        // A 200 with no text is an error, not an empty answer.
+        console.warn("[nocturne] empty non-streaming reply from model", { model: req.model, protocol: "anthropic" });
+        h.onError("Model mengembalikan balasan kosong. Coba lagi.");
+        h.onDone("error");
+      } else {
+        h.onDelta(text);
+        const usage: Usage = {
+          inputTokens: json.usage?.input_tokens ?? 0,
+          outputTokens: json.usage?.output_tokens ?? 0,
+          costUsd: priceFor(req.model, json.usage?.input_tokens ?? 0, json.usage?.output_tokens ?? 0),
+        };
+        h.onUsage(usage);
+        h.onDone(json.stop_reason);
+      }
     } else {
-      const text = json.choices?.[0]?.message?.content ?? "";
-      h.onDelta(typeof text === "string" ? text : JSON.stringify(text));
-      const usage: Usage = {
-        inputTokens: json.usage?.prompt_tokens ?? 0,
-        outputTokens: json.usage?.completion_tokens ?? 0,
-        costUsd: priceFor(req.model, json.usage?.prompt_tokens ?? 0, json.usage?.completion_tokens ?? 0),
-      };
-      h.onUsage(usage);
-      h.onDone(json.choices?.[0]?.finish_reason);
+      const choice = json.choices?.[0];
+      const message = choice?.message ?? {};
+      // content can be a string or a parts array; DeepSeek also answers
+      // through reasoning_content, and some models answer with native tool
+      // calls instead of text. Any of those beats an empty reply.
+      const content = message.content;
+      let text = "";
+      if (typeof content === "string") text = content;
+      else if (Array.isArray(content)) {
+        text = content
+          .map((part: { text?: string } | string) => (typeof part === "string" ? part : (part?.text ?? "")))
+          .join("");
+      }
+      if (!text.trim() && typeof message.reasoning_content === "string") {
+        text = message.reasoning_content;
+      }
+      if (!text.trim() && Array.isArray(message.tool_calls)) {
+        const knownTools = ["list_files", "read_file", "write_file", "edit_file", "delete_file", "web_fetch", "deploy"];
+        const fences = message.tool_calls
+          .filter((call: { function?: { name?: string } }) => knownTools.includes(call?.function?.name ?? ""))
+          .map((call: { function?: { name?: string; arguments?: string | Record<string, unknown> } }) => {
+            let args: Record<string, unknown> = {};
+            try {
+              args = typeof call.function?.arguments === "string" ? JSON.parse(call.function.arguments) : (call.function?.arguments ?? {});
+            } catch {
+              args = {};
+            }
+            return "```json\n" + JSON.stringify({ tool: call.function?.name, ...args }) + "\n```";
+          });
+        if (fences.length > 0) text = fences.join("\n");
+      }
+      if (!text.trim()) {
+        // No choices, no content, no reasoning, no usable tool call: this
+        // is an error, not an empty answer.
+        console.warn("[nocturne] empty non-streaming reply from model", { model: req.model, hasChoices: Array.isArray(json.choices) && json.choices.length > 0 });
+        h.onError("Model mengembalikan balasan kosong. Coba lagi.");
+        h.onDone("error");
+      } else {
+        h.onDelta(text);
+        const usage: Usage = {
+          inputTokens: json.usage?.prompt_tokens ?? 0,
+          outputTokens: json.usage?.completion_tokens ?? 0,
+          costUsd: priceFor(req.model, json.usage?.prompt_tokens ?? 0, json.usage?.completion_tokens ?? 0),
+        };
+        h.onUsage(usage);
+        h.onDone(choice?.finish_reason);
+      }
     }
     return;
   }
