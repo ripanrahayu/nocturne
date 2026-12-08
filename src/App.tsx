@@ -330,7 +330,10 @@ export default function App() {
 
 
   const model = conversation?.model ?? defaultModel;
-  const provider = resolveProvider(settings);
+  // resolveProvider builds a fresh object for custom endpoints / a custom
+  // base URL, so memoize it: a fresh provider identity on every render gave
+  // loadModels a new identity too, and the sheet-open effect kept re-running.
+  const provider = useMemo(() => resolveProvider(settings), [settings]);
   const activeEndpoint = activeCustomEndpoint(settings);
 
   /* Model id of the active custom endpoint, else the legacy custom field. */
@@ -357,8 +360,11 @@ export default function App() {
   const [refreshModels, setRefreshModels] = useState(false);
   const [discoverError, setDiscoverError] = useState<string | null>(null);
 
+  const loadModelsInFlightRef = useRef(false);
   const loadModels = useCallback(
     (signal?: AbortSignal) => {
+      if (loadModelsInFlightRef.current) return;
+      loadModelsInFlightRef.current = true;
       setRefreshModels(true);
       setDiscoverError(null);
       fetchModels(
@@ -381,14 +387,23 @@ export default function App() {
           else setDiscoverError(null);
         })
         .catch(() => setDiscoverError(t("model.errOther")))
-        .finally(() => setRefreshModels(false));
+        .finally(() => {
+          loadModelsInFlightRef.current = false;
+          setRefreshModels(false);
+        });
     },
     [provider, settings.keys, settings.providerId, settings.customBaseUrl, activeEndpoint?.apiKey],
   );
 
+  const modelSheetLoadedRef = useRef(false);
   /* Ask once when the sheet opens, not on every render of it. */
   useEffect(() => {
-    if (!modelSheetOpen) return;
+    if (!modelSheetOpen) {
+      modelSheetLoadedRef.current = false;
+      return;
+    }
+    if (modelSheetLoadedRef.current) return;
+    modelSheetLoadedRef.current = true;
     const controller = new AbortController();
     loadModels(controller.signal);
     return () => controller.abort();
@@ -1431,20 +1446,6 @@ export default function App() {
           </div>
 
           {/*
-            Artifacts keeps its own button because it is the one thing you reach
-            for while reading. Its count badge moved to the Artifact tab
-            (owner's call) — the button itself stays badgeless.
-          */}
-          {artifacts.length > 0 && (
-            <button
-              className={`icon-btn artifact-btn${artifactsOpen ? " active" : ""}`}
-              onClick={() => setArtifactsOpen((v) => !v)}
-              title={t("app.artifacts")}
-              aria-pressed={artifactsOpen}
-            >
-              <IconArtifact size={17} />
-            </button>
-          )}
 
           {/*
             Workspace: the agent workspace files on the tall-fox VM. Shown

@@ -2319,7 +2319,7 @@ body {
    * Pinned to the right edge.
    *
    * The wordmark is absolutely positioned, so it occupies no space in the flex
-   * row. Without something taking up the slack, the Artifacts button and this
+   * row. Without something taking up the slack, the Workspace button and this
    * menu sat immediately after the two left-hand buttons in the middle of the
    * bar. `margin-left: auto` on the last group pushes everything after it to the
    * end, which is where an overflow menu belongs on every other app.
@@ -2332,14 +2332,14 @@ body {
   margin-left: 0;
 }
 /*
- * When Artifacts is present it takes the auto margin instead, so the pair sits
- * together on the right — Artifacts directly left of ⋯ — rather than Artifacts
+ * When the Workspace button is present it takes the auto margin instead, so the pair sits
+ * together on the right — Workspace directly left of ⋯ — rather than Workspace
  * stranded next to the drawer button on the left.
  */
-.topbar > .artifact-btn {
+.topbar > .workspace-btn {
   margin-left: auto;
 }
-.topbar > .artifact-btn + .chat-menu {
+.topbar > .workspace-btn + .chat-menu {
   margin-left: 0;
 }
 

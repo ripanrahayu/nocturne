@@ -308,7 +308,8 @@ export function Composer({
           disabled={disabled}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            // Enter inserts a newline; only Shift+Enter sends.
+            if (e.key === "Enter" && e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               submit();
             }
@@ -419,7 +420,9 @@ export function Composer({
             * right: the model label owns the left of the row on its own, so
             * what you can press is all under one thumb.
             */}
+          {/* Sol ("agent") hides the Agent toggle, so push the actions to the right edge instead of leaving a gap. Other providers keep the old layout. */}
           <button
+            style={settings?.providerId === "agent" ? { marginLeft: "auto" } : undefined}
             className="icon-btn"
             title={t("composer.attach")}
             onClick={() => fileRef.current?.click()}
@@ -435,13 +438,15 @@ export function Composer({
             <IconSlash size={16} />
           </button>
 
+          {/* Mode toggle: always tappable on a direct tap, even while a turn streams (it only affects the next turn). onMouseDown keeps the tap from being swallowed by textarea focus on touch. */}
           {settings?.providerId !== "agent" && onToggleAgentMode && (
             <button
+              type="button"
               className={`agent-toggle${agentMode ? " on" : ""}`}
               onClick={onToggleAgentMode}
+              onMouseDown={(e) => e.preventDefault()}
               title={t("agentMode.hint")}
               aria-pressed={agentMode}
-              disabled={busy}
             >
               {t("agentMode.label")}
             </button>
