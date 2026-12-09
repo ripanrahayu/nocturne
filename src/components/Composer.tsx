@@ -118,6 +118,9 @@ export function Composer({
   // not toggle the Agent switch a second time. It clears itself shortly
   // after, so a later real click still works.
   const touchToggleRef = useRef(false);
+  // Start point of the current touch on the toggle: a touch that moves
+  // is a scroll ending on the button, not a tap, so it must not toggle.
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [text, setTextValue] = useState<string>(draft ?? "");
   const textRef = useRef(text);
   textRef.current = text;
@@ -460,7 +463,18 @@ export function Composer({
         }
         onToggleAgentMode();
       }}
-      onTouchEnd={(e) => {
+      onTouchStart={(e) => {
+    const t = e.changedTouches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+  }}
+  onTouchEnd={(e) => {
+    const t = e.changedTouches[0];
+    const s = touchStartRef.current;
+    touchStartRef.current = null;
+    // A touch that moved is a scroll ending on the toggle, not a tap.
+    if (s && (Math.abs(t.clientX - s.x) > 10 || Math.abs(t.clientY - s.y) > 10)) {
+      return;
+    }
         // Toggle on the touch itself: when the soft keyboard is open the
         // first tap is spent dismissing it and no click is synthesised.
         e.preventDefault();
