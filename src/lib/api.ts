@@ -129,13 +129,15 @@ export interface AgentFile {
 }
 
 /**
- * The broker token the agent endpoints accept — the Agent key, falling
- * back to the Custom key, exactly like streamAgent. The workspace panel
- * uses this for every provider, not just Agent: the files belong to the
- * workspace, not to one provider.
+ * The broker token the agent endpoints accept — the Agent key first, then
+ * the active provider key, then the Custom key, exactly like streamAgent.
+ * The Agent key must win: apiKeyFor returns a custom endpoint API key
+ * (e.g. Yeta), which the broker rejects. The workspace panel uses this
+ * for every provider, not just Agent: the files belong to the workspace,
+ * not to one provider.
  */
 export function agentToken(settings: Settings): string {
-  return apiKeyFor(settings) || (settings.keys["agent"] ?? "").trim() || (settings.keys["custom"] ?? "").trim();
+  return (settings.keys["agent"] ?? "").trim() || apiKeyFor(settings) || (settings.keys["custom"] ?? "").trim();
 }
 
 function agentFilesBase(): string {
