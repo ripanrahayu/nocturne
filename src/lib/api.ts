@@ -411,7 +411,10 @@ export async function runBrowserAgent(req: ChatRequest, h: StreamHandlers): Prom
   }
 
   const events: AgentEvent[] = [];
-  const emit = () => h.onAgentEvents?.(events, workspace);
+  // Hand the UI a fresh copy on every emit: MessageView is memoised, so
+  // the same array reference would not re-render between steps and the
+  // Thought/tool cards would only appear once the run ends.
+  const emit = () => h.onAgentEvents?.([...events], workspace);
 
   /**
    * Run a risky tool call (delete, deploy) through the approval gate.

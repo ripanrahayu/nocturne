@@ -114,6 +114,10 @@ export function Composer({
 }: Props) {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Set by onTouchEnd so the synthesised click that follows a touch does
+  // not toggle the Agent switch a second time. It clears itself shortly
+  // after, so a later real click still works.
+  const touchToggleRef = useRef(false);
   const [text, setTextValue] = useState<string>(draft ?? "");
   const textRef = useRef(text);
   textRef.current = text;
@@ -420,9 +424,7 @@ export function Composer({
             * right: the model label owns the left of the row on its own, so
             * what you can press is all under one thumb.
             */}
-          {/* Sol ("agent") hides the Agent toggle, so push the actions to the right edge instead of leaving a gap. Other providers keep the old layout. */}
           <button
-            style={settings?.providerId === "agent" ? { marginLeft: "auto" } : undefined}
             className="icon-btn"
             title={t("composer.attach")}
             onClick={() => fileRef.current?.click()}
@@ -438,12 +440,36 @@ export function Composer({
             <IconSlash size={16} />
           </button>
 
-          {/* Mode toggle: always tappable on a direct tap, even while a turn streams (it only affects the next turn). onMouseDown keeps the tap from being swallowed by textarea focus on touch. */}
-          {settings?.providerId !== "agent" && onToggleAgentMode && (
+  {/* Mode toggle: rendered for every provider, including the Agent
+      provider - hiding it for Sol left no Agent button to tap at all.
+      Always tappable on a direct tap, even while a turn streams
+      (it only affects the next turn). onMouseDown keeps the tap from
+      being swallowed by textarea focus on touch; onTouchEnd toggles
+      on the first touch, for taps whose synthesised click the soft
+      keyboard swallows. */}
+          {onToggleAgentMode && (
             <button
               type="button"
               className={`agent-toggle${agentMode ? " on" : ""}`}
-              onClick={onToggleAgentMode}
+      onClick={() => {
+        if (touchToggleRef.current) {
+          // Already toggled by onTouchEnd for this tap; the synthesised
+          // click must not toggle it back.
+          touchToggleRef.current = false;
+          return;
+        }
+        onToggleAgentMode();
+      }}
+      onTouchEnd={(e) => {
+        // Toggle on the touch itself: when the soft keyboard is open the
+        // first tap is spent dismissing it and no click is synthesised.
+        e.preventDefault();
+        touchToggleRef.current = true;
+        window.setTimeout(() => {
+          touchToggleRef.current = false;
+        }, 500);
+        onToggleAgentMode();
+      }}
               onMouseDown={(e) => e.preventDefault()}
               title={t("agentMode.hint")}
               aria-pressed={agentMode}
