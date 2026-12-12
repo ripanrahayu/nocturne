@@ -1,5 +1,7 @@
 # Nocturne
 
+**Live demo:** https://nocturne-liard.vercel.app · MIT licensed · BYOK — provider keys never leave the browser.
+
 A chat client for Claude, GPT and local models. Using it requires an account
 (Supabase sign-in). API keys and settings stay in your browser's
 `localStorage`, and model requests go straight from your browser to the
