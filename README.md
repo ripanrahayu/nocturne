@@ -91,6 +91,10 @@ node test/presets.test.mjs
 Both suites boot the real app in jsdom against a fake SSE stream, so they cover
 the streaming path, the tree mutations, persistence, and the UI wiring.
 
+## Contributing
+
+MIT, PRs welcome — see **[CONTRIBUTING.md](CONTRIBUTING.md)** for setup, the store rule, and the two smoke suites to run before opening one.
+
 ## Notes
 
 - Keys are in `localStorage`, which is readable by anything running on the same
